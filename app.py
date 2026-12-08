@@ -132,6 +132,23 @@ RUBRIC_LABELS = {
 RUBRIC_MAX = {"isi": 4, "organisasi": 2, "tata_bahasa": 2, "mekanik": 2}
 GUEST_USER = {"id": 0, "role": "guest", "full_name": "Uji coba", "username": "tamu"}
 
+# Aksi yang hanya tersedia untuk pengguna berakun. Pengunjung mode uji coba
+# diarahkan membuat akun ketika mencoba menyimpan, mengunduh, atau lanjut.
+GUEST_GATE_MESSAGES = {
+    "unduh": (
+        "Mengunduh hasil memerlukan akun agar hasil penilaian tersimpan dan bisa "
+        "dibuka kembali. Buat akun atau masuk terlebih dahulu."
+    ),
+    "nilai_siswa": (
+        "Untuk menilai siswa berikutnya, hasil perlu disimpan ke akun. "
+        "Buat akun atau masuk terlebih dahulu."
+    ),
+    "simpan": (
+        "Menyimpan hasil ke riwayat memerlukan akun. "
+        "Buat akun atau masuk terlebih dahulu."
+    ),
+}
+
 
 # ---------------------------------------------------------------------
 # Gaya visual: navigasi atas, tanpa sidebar Streamlit
@@ -1065,6 +1082,24 @@ def go(page: str) -> None:
     st.rerun()
 
 
+def start_guest_trial() -> None:
+    """Masuk mode uji coba guru: tanpa akun dan tanpa menyimpan ke database."""
+    st.session_state["guest"] = True
+    st.session_state.pop("trial_result", None)
+    st.session_state.pop("guest_gate", None)
+    st.session_state.pop("draft_answers", None)
+    st.session_state.pop("assessment_question", None)
+    for idx in range(1, 11):
+        st.session_state.pop(f"answer_{idx}", None)
+    go("assessment")
+
+
+def require_account(action: str) -> None:
+    """Tandai aksi yang butuh akun supaya halaman menampilkan ajakan daftar/masuk."""
+    st.session_state["guest_gate"] = action
+    st.rerun()
+
+
 def current_user() -> dict[str, Any] | None:
     return st.session_state.get("user")
 
@@ -1129,6 +1164,7 @@ def render_topbar() -> None:
             if st.button("Keluar uji coba", key="nav_guest_exit", use_container_width=True):
                 st.session_state.pop("guest", None)
                 st.session_state.pop("trial_result", None)
+                st.session_state.pop("guest_gate", None)
                 for idx in range(1, 11):
                     st.session_state.pop(f"answer_{idx}", None)
                 st.session_state.pop("draft_answers", None)
@@ -1236,13 +1272,28 @@ def render_landing() -> None:
     )
 
     st.write("")
-    trial_col, left, right = st.columns([1.1, 1.1, 1.1], gap="large")
-    with trial_col:
-        if st.button("Coba uji coba tanpa akun", type="primary", use_container_width=True):
-            st.session_state["guest"] = True
-            st.session_state.pop("trial_result", None)
-            go("assessment")
-        st.caption("Uji coba langsung, tanpa menyimpan hasil ke database.")
+    with st.container(border=True):
+        trial_left, trial_right = st.columns([1.7, 1], gap="large")
+        with trial_left:
+            st.markdown(
+                """
+                <div class="section-kicker">Untuk guru</div>
+                <h3>Coba nilai satu paket esai tanpa membuat akun</h3>
+                <p class="subtle">
+                    Masuk sebagai penguji tamu, kerjakan 10 soal, lalu lihat skor tiap soal,
+                    empat dimensi rubrik, dan nilai total. Hasil uji coba tidak disimpan ke
+                    database. Saat ingin menyimpan, mengunduh, atau menilai siswa berikutnya,
+                    kamu akan diminta membuat akun terlebih dahulu.
+                </p>
+                """,
+                unsafe_allow_html=True,
+            )
+        with trial_right:
+            if st.button("Mulai uji coba guru", type="primary", use_container_width=True):
+                start_guest_trial()
+            st.caption("Tanpa akun · tanpa menyimpan data · 10 soal")
+    st.write("")
+    left, right = st.columns(2, gap="large")
     with left:
         if st.button("Mulai menggunakan aplikasi", use_container_width=True):
             go("login")
@@ -1576,6 +1627,11 @@ def render_assessment(user: dict[str, Any]) -> None:
         '<p class="subtle">Kerjakan satu soal pada satu waktu. Jawaban tersimpan selama sesi dan dapat diperiksa sebelum dikirim.</p>',
         unsafe_allow_html=True,
     )
+    if st.session_state.get("guest"):
+        st.info(
+            "Mode uji coba guru: hasil tidak disimpan ke database. "
+            "Untuk menyimpan, mengunduh, atau menilai siswa berikutnya, kamu perlu akun."
+        )
 
     with st.spinner("Memeriksa kesiapan model penelitian..."):
         paket, encoder, aes, error = load_model_bundle(str(MODEL_PATH), str(INFERENCE_PATH))
@@ -1833,9 +1889,8 @@ def render_trial_result() -> None:
     trial = st.session_state.get("trial_result")
     if not trial:
         st.info("Belum ada hasil uji coba. Mulai uji coba untuk melihat prediksi.")
-        if st.button("Coba uji coba", type="primary"):
-            st.session_state["guest"] = True
-            go("assessment")
+        if st.button("Mulai uji coba guru", type="primary"):
+            start_guest_trial()
         return
 
     result = trial["result"]
@@ -1867,11 +1922,26 @@ def render_trial_result() -> None:
                         help=f"Skor maksimum {RUBRIC_MAX[key]}",
                     )
 
-    b1, b2 = st.columns(2)
+    gate = st.session_state.get("guest_gate")
+    if gate:
+        st.warning(GUEST_GATE_MESSAGES.get(gate, "Aksi ini memerlukan akun."))
+
+    a1, a2 = st.columns(2)
+    with a1:
+        if st.button("Nilai siswa berikutnya", type="primary", use_container_width=True):
+            require_account("nilai_siswa")
+    with a2:
+        if st.button("Unduh hasil (CSV)", use_container_width=True):
+            require_account("unduh")
+
+    b1, b2, b3 = st.columns(3)
     with b1:
-        if st.button("Buat akun untuk menyimpan & mengunduh", type="primary", use_container_width=True):
+        if st.button("Buat akun", type="primary", use_container_width=True):
             go("register")
     with b2:
+        if st.button("Masuk", use_container_width=True):
+            go("login")
+    with b3:
         if st.button("Kembali ke uji coba", use_container_width=True):
             go("assessment")
 
@@ -2187,6 +2257,7 @@ if user is not None and guest:
     guest = False
     st.session_state.pop("guest", None)
     st.session_state.pop("trial_result", None)
+    st.session_state.pop("guest_gate", None)
 page = st.session_state.get("page", "home")
 
 if guest and page not in {"home", "about", "login", "register", "assessment", "assessment_review", "trial_result"}:

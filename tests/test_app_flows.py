@@ -52,8 +52,11 @@ def test_landing_menampilkan_identitas_penulis_dan_data_penelitian(app_ready):
     assert "Information Systems Student" in isi
     assert "2.590" in isi
 
+    assert "Untuk guru" in isi
+    assert "tanpa menyimpan data" in isi
+
     label = [tombol.label for tombol in at.button]
-    assert any("Coba uji coba" in teks for teks in label)
+    assert any("Mulai uji coba guru" in teks for teks in label)
     assert any("Mulai menggunakan aplikasi" in teks for teks in label)
 
 
@@ -93,7 +96,7 @@ def test_alur_daftar_lalu_masuk(app_ready):
 
 def test_alur_uji_coba_tanpa_akun_sampai_pemeriksaan_jawaban(app_ready):
     at = fresh()
-    at = click(at, "Coba uji coba")
+    at = click(at, "Mulai uji coba guru")
 
     assert at.session_state["guest"] is True
     assert at.session_state["page"] == "assessment"
@@ -123,6 +126,62 @@ def test_alur_uji_coba_tanpa_akun_sampai_pemeriksaan_jawaban(app_ready):
         nonaktif = simpan[0].proto.disabled
     assert nonaktif is True
     assert "Poster adalah media publikasi" in teks_halaman(at)
+
+
+def _trial_state() -> dict:
+    per_soal = [
+        {
+            "isi": 3.5,
+            "organisasi": 1.9,
+            "tata_bahasa": 1.9,
+            "mekanik": 1.9,
+            "skor": 9.2,
+            "skor_bulat": 9,
+        }
+        for _ in range(10)
+    ]
+    responses = [
+        {"question_text": f"Pertanyaan {nomor}", "answer_text": "Jawaban uji.", **item}
+        for nomor, item in enumerate(per_soal, start=1)
+    ]
+    return {
+        "result": {"total_desimal": 92.0, "total_bulat": 90, "per_soal": per_soal},
+        "responses": responses,
+        "model_scenario": "S3 Hybrid",
+        "model_qwk": 0.725,
+    }
+
+
+def test_hasil_uji_coba_meminta_akun_untuk_unduh_dan_lanjut(app_ready, tmp_path):
+    import sqlite3
+
+    at = fresh()
+    at.session_state["guest"] = True
+    at.session_state["trial_result"] = _trial_state()
+    at.session_state["page"] = "trial_result"
+    at.run()
+    assert not at.exception
+    assert at.session_state["page"] == "trial_result"
+    assert "Hasil penilaian uji coba" in teks_halaman(at)
+    assert any("belum disimpan" in item.value for item in at.info)
+
+    at = click(at, "Unduh hasil (CSV)")
+    assert at.session_state["guest_gate"] == "unduh"
+    assert any("Mengunduh hasil memerlukan akun" in item.value for item in at.warning)
+    assert at.session_state["page"] == "trial_result"
+
+    at = click(at, "Nilai siswa berikutnya")
+    assert at.session_state["guest_gate"] == "nilai_siswa"
+    assert any("menilai siswa berikutnya" in item.value for item in at.warning)
+
+    with sqlite3.connect(tmp_path / "flow.db") as conn:
+        jumlah = conn.execute("SELECT COUNT(*) FROM attempts").fetchone()[0]
+        tamu = conn.execute("SELECT COUNT(*) FROM users WHERE username = 'tamu'").fetchone()[0]
+    assert jumlah == 0, "hasil uji coba tidak boleh masuk database"
+    assert tamu == 0, "uji coba tidak boleh membuat baris pengguna"
+
+    at = click(at, "Buat akun")
+    assert at.session_state["page"] == "register"
 
 
 def test_admin_masuk_dan_melihat_hasil_serta_model(app_ready, tmp_path):

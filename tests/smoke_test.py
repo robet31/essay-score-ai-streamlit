@@ -92,6 +92,9 @@ class _FakeStreamlit(types.ModuleType):
         count = spec if isinstance(spec, int) else len(spec)
         return [_FakeColumn() for _ in range(count)]
 
+    def container(self, *args, **kwargs):
+        return _FakeColumn()
+
     def button(self, *args, **kwargs):
         return False
 
