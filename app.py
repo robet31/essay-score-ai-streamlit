@@ -138,6 +138,12 @@ RUBRIC_LABELS = {
     "mekanik": "Mekanik",
 }
 RUBRIC_MAX = {"isi": 4, "organisasi": 2, "tata_bahasa": 2, "mekanik": 2}
+RUBRIC_HINT = {
+    "isi": "Kesesuaian gagasan dengan kunci jawaban.",
+    "organisasi": "Susunan paragraf dan alur ide.",
+    "tata_bahasa": "Ketepatan struktur kalimat.",
+    "mekanik": "Ejaan dan tanda baca.",
+}
 GUEST_USER = {"id": 0, "role": "guest", "full_name": "Uji coba", "username": "tamu"}
 
 # Aksi yang hanya tersedia untuk pengguna berakun. Pengunjung mode uji coba
@@ -197,9 +203,13 @@ st.markdown(
         color: var(--navy);
     }
     .block-container {
-        max-width: 1180px;
-        padding-top: 2rem;
-        padding-bottom: 3rem;
+        max-width: 1120px;
+        padding-top: 1.25rem;
+        padding-bottom: 2rem;
+    }
+    /* Rapatkan jarak antarelemen supaya halaman tidak menyisakan ruang kosong. */
+    [data-testid="stVerticalBlock"] {
+        gap: 0.7rem;
     }
     h1, h2, h3, h4 {
         color: var(--navy);
@@ -244,25 +254,43 @@ st.markdown(
         text-transform: uppercase;
     }
     .hero {
-        padding: 48px 46px;
+        padding: 32px 34px;
         border-radius: var(--radius-lg);
         color: white;
         background: var(--navy);
     }
+    .hero-inner {
+        display: grid;
+        grid-template-columns: minmax(0, 1.45fr) minmax(0, .8fr);
+        align-items: center;
+        gap: 28px;
+    }
+    .hero-copy { min-width: 0; }
+    .hero-logo {
+        padding: 14px;
+        border-radius: 16px;
+        background: #ffffff;
+        box-shadow: 0 12px 30px rgba(0, 0, 0, .16);
+    }
+    .hero-logo img {
+        display: block;
+        width: 100%;
+        height: auto;
+    }
     .hero h1 {
         color: white;
-        font-size: clamp(2.05rem, 4.2vw, 3.4rem);
+        font-size: clamp(2rem, 4vw, 3.1rem);
         line-height: 1.1;
         max-width: 720px;
-        margin: 18px 0 16px 0;
+        margin: 14px 0 12px 0;
     }
     .hero h1 span {
         color: #b9d7f6;
     }
     .hero p {
         color: rgba(255,255,255,.82);
-        font-size: 1.05rem;
-        line-height: 1.75;
+        font-size: 1rem;
+        line-height: 1.65;
         max-width: 650px;
         margin-bottom: 0;
     }
@@ -391,6 +419,79 @@ st.markdown(
         font-size: .88rem;
         line-height: 1.6;
     }
+    /* Kartu ringkas satu soal: skor 0–10 dan skor tiap aspek rubrik. */
+    .butir-card {
+        display: grid;
+        gap: 12px;
+        padding: 16px 18px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-md);
+        background: var(--paper);
+    }
+    .butir-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 4px 12px;
+    }
+    .butir-no {
+        color: #315f9f;
+        font-size: .78rem;
+        font-weight: 800;
+        letter-spacing: .06em;
+        text-transform: uppercase;
+    }
+    .butir-skor {
+        color: var(--navy);
+        font-size: 1.5rem;
+        font-weight: 800;
+        line-height: 1;
+        letter-spacing: -.03em;
+    }
+    .butir-skor small {
+        color: #8290a2;
+        font-size: .85rem;
+        font-weight: 700;
+        letter-spacing: 0;
+    }
+    .butir-range {
+        color: var(--muted);
+        font-size: .82rem;
+    }
+    .rubrik-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+        gap: 10px 16px;
+    }
+    .rubrik-item { min-width: 0; }
+    .rubrik-top {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        color: #42536a;
+        font-size: .84rem;
+        font-weight: 700;
+    }
+    .rubrik-top strong { color: var(--navy); font-weight: 800; }
+    .rubrik-top em { color: #8290a2; font-style: normal; font-weight: 600; }
+    .rubrik-bar {
+        height: 6px;
+        margin: 5px 0 4px;
+        border-radius: 999px;
+        background: #edf1f7;
+        overflow: hidden;
+    }
+    .rubrik-bar i {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--blue);
+    }
+    .rubrik-hint {
+        color: #8290a2;
+        font-size: .74rem;
+        line-height: 1.4;
+    }
     /* Pop-up animasi saat aplikasi pertama kali dibuka. Murni CSS: muncul,
        berputar, lalu memudar sendiri. pointer-events none supaya tidak
        menghalangi klik, dan hanya ditampilkan sekali per sesi. */
@@ -461,10 +562,10 @@ st.markdown(
     .intro-card {
         container: intro / inline-size;
         display: grid;
-        grid-template-rows: auto 1fr auto;
-        gap: 16px;
+        grid-template-rows: auto auto auto;
         min-inline-size: 0;
-        padding: 24px 26px;
+        gap: 14px;
+        padding: 22px 24px;
         background: var(--paper);
         border: 1px solid var(--line);
         border-radius: var(--radius-lg);
@@ -803,10 +904,15 @@ st.markdown(
         font-weight: 650;
         text-decoration: none;
     }
+    @media (max-width: 860px) {
+        .hero-inner { grid-template-columns: 1fr; gap: 18px; }
+        .hero-logo { max-width: 220px; }
+    }
     @media (max-width: 700px) {
-        .hero { padding: 32px 22px; }
+        .hero { padding: 22px 18px; }
         .block-container { padding-left: 1rem; padding-right: 1rem; }
-        .hero h1 { font-size: 2rem; }
+        .hero h1 { font-size: 1.85rem; }
+        .butir-card { padding: 14px; gap: 10px; }
         .author-card { padding: 14px; }
         .intro-card { padding: 20px; }
         /* Di ponsel nama merek disembunyikan agar navigasi tetap satu baris. */
@@ -1392,6 +1498,47 @@ def kartu_rentang_html(nilai: float, margin: float, maksimum: float = 100.0, sat
     )
 
 
+def kartu_butir_html(no: int, skor: float, rubrik: dict[str, Any]) -> str:
+    """Kartu satu soal: skor 0–10, rentang perkiraan, dan skor tiap aspek rubrik."""
+    aspek = []
+    for kunci, label in RUBRIC_LABELS.items():
+        maks = RUBRIC_MAX[kunci]
+        nilai = min(max(float(rubrik.get(kunci) or 0.0), 0.0), float(maks))
+        aspek.append(
+            f'<div class="rubrik-item" title="{RUBRIC_HINT[kunci]}">'
+            f'<div class="rubrik-top"><span>{label}</span>'
+            f'<strong>{format_number(nilai, 2)}<em>/{maks}</em></strong></div>'
+            f'<div class="rubrik-bar"><i style="width:{nilai / maks * 100:.0f}%"></i></div>'
+            f'<div class="rubrik-hint">{RUBRIC_HINT[kunci]}</div>'
+            "</div>"
+        )
+    return (
+        '<div class="butir-card">'
+        f'<div class="butir-head"><span class="butir-no">Soal {no}</span>'
+        f'<span class="butir-skor">{format_number(skor, 1)}<small>/10</small></span>'
+        f'<span class="butir-range">perkiraan {rentang_skor(skor, MARGIN_BUTIR, 10.0)}</span></div>'
+        f'<div class="rubrik-grid">{"".join(aspek)}</div>'
+        "</div>"
+    )
+
+
+def render_keterangan_rubrik() -> None:
+    """Keterangan skala dan arti empat aspek rubrik yang tampil di tiap soal."""
+    st.caption(
+        "Tiap soal bernilai 0–10. Nilainya gabungan empat aspek rubrik: Isi 0–4, "
+        "Organisasi 0–2, Tata bahasa 0–2, dan Mekanik 0–2."
+    )
+    with st.expander("Arti skor tiap aspek rubrik"):
+        st.markdown(
+            "\n".join(
+                f"- **{RUBRIC_LABELS[kunci]} (0–{RUBRIC_MAX[kunci]}):** {RUBRIC_HINT[kunci]}"
+                for kunci in RUBRIC_LABELS
+            )
+            + "\n- **Skor soal 0–10** adalah jumlah keempat aspek. Nilai 10 berarti "
+            "keempat aspek mencapai maksimum."
+        )
+
+
 def kolom_rentang_total(frame: pd.DataFrame) -> pd.Series:
     """Kolom teks rentang total per baris, mis. '88,5–93,9'."""
     return frame["total_decimal"].apply(
@@ -1593,16 +1740,27 @@ def stat_card(label: str, value: str, note: str = "") -> None:
 
 
 def render_landing() -> None:
+    logo_ruang = _asset_data_uri("logo_ruang_nilai_lengkap.png")
+    brand_panel = (
+        f'<div class="hero-logo"><img src="{logo_ruang}" alt="Logo Ruang Nilai — Essay Scoring Project"></div>'
+        if logo_ruang
+        else ""
+    )
     st.markdown(
-        """
+        f"""
         <section class="hero">
-            <span class="eyebrow">Platform penelitian · Bahasa Indonesia</span>
-            <h1>Penilaian esai yang lebih <span>terstruktur.</span></h1>
-            <p>
-                Ruang Nilai mengimplementasikan penelitian Automated Essay Scoring
-                untuk membantu menganalisis jawaban esai Bahasa Indonesia melalui
-                model representasi teks dan regresi.
-            </p>
+            <div class="hero-inner">
+                <div class="hero-copy">
+                    <span class="eyebrow">Platform penelitian · Bahasa Indonesia</span>
+                    <h1>Penilaian esai yang lebih <span>terstruktur.</span></h1>
+                    <p>
+                        Ruang Nilai mengimplementasikan penelitian Automated Essay Scoring
+                        untuk membantu menganalisis jawaban esai Bahasa Indonesia melalui
+                        model representasi teks dan regresi.
+                    </p>
+                </div>
+                {brand_panel}
+            </div>
         </section>
         """,
         unsafe_allow_html=True,
@@ -1661,7 +1819,6 @@ def render_landing() -> None:
         unsafe_allow_html=True,
     )
 
-    st.write("")
     with st.container(border=True):
         trial_left, trial_right = st.columns([1.7, 1], gap="large")
         with trial_left:
@@ -1682,7 +1839,6 @@ def render_landing() -> None:
             if st.button("Mulai uji coba guru", type="primary", use_container_width=True):
                 start_guest_trial()
             st.caption("Tanpa akun · tanpa menyimpan data · 10 soal")
-    st.write("")
     left, right = st.columns(2, gap="large")
     with left:
         if st.button("Mulai menggunakan aplikasi", use_container_width=True):
@@ -1691,7 +1847,6 @@ def render_landing() -> None:
         if st.button("Pelajari penelitian", use_container_width=True):
             go("about")
 
-    st.write("")
     c1, c2, c3, c4 = st.columns(4)
     with c1:
         stat_card(
@@ -1710,7 +1865,6 @@ def render_landing() -> None:
     with c4:
         stat_card("Dimensi rubrik", "4", "Isi, organisasi, bahasa, mekanik")
 
-    st.write("")
     st.markdown('<div class="section-kicker">Alur penggunaan</div>', unsafe_allow_html=True)
     st.subheader("Dari jawaban hingga hasil penilaian")
     a, b, c = st.columns(3, gap="medium")
@@ -1748,7 +1902,6 @@ def render_landing() -> None:
             unsafe_allow_html=True,
         )
 
-    st.write("")
     st.markdown('<div class="section-kicker">Dasar model</div>', unsafe_allow_html=True)
     st.subheader("Model dipilih dari hasil eksperimen, bukan dari tampilan aplikasi")
     st.markdown(
@@ -1823,7 +1976,6 @@ def render_about() -> None:
             unsafe_allow_html=True,
         )
 
-    st.write("")
     st.markdown("### Perbandingan hasil validasi silang")
     comparison = pd.DataFrame(
         [
@@ -1841,7 +1993,6 @@ def render_about() -> None:
         "(QWK tuned, validasi silang bersarang 5 outer × 5 inner)."
     )
 
-    st.write("")
     st.markdown("### Dataset penelitian")
     dataset_cols = st.columns(4)
     with dataset_cols[0]:
@@ -1908,7 +2059,6 @@ def render_login() -> None:
         else:
             st.error("Username atau kata sandi tidak sesuai, atau akun sedang tidak aktif.")
 
-    st.write("")
     c1, c2 = st.columns([1, 2])
     with c1:
         if st.button("Buat akun pengguna", use_container_width=True):
@@ -1966,7 +2116,6 @@ def render_user_dashboard(user: dict[str, Any]) -> None:
     with c:
         stat_card("Nilai tertinggi", str(best_score) if total_attempts else "—", "Skala 0–100")
 
-    st.write("")
     left, right = st.columns([1.2, 1], gap="large")
     with left:
         st.markdown("### Mulai penilaian")
@@ -1992,7 +2141,6 @@ def render_user_dashboard(user: dict[str, Any]) -> None:
         )
 
     if total_attempts:
-        st.write("")
         st.markdown("### Pengerjaan terakhir")
         latest = data.iloc[0]
         st.markdown(
@@ -2226,50 +2374,18 @@ def render_attempt_result(attempt_id: int, viewer: dict[str, Any]) -> None:
     render_penjelasan_rentang()
 
     st.markdown("### Rincian per soal")
+    render_keterangan_rubrik()
     if not detail.empty:
-        table = detail[
-            ["question_no", "score_rounded", "score_decimal", "isi", "organisasi", "tata_bahasa", "mekanik"]
-        ].copy()
-        table.insert(
-            2,
-            "rentang",
-            [rentang_skor(float(nilai), MARGIN_BUTIR, 10.0) for nilai in detail["score_decimal"]],
-        )
-        table.columns = [
-            "Soal", "Skor / 10", "Perkiraan rentang", "Skor desimal", "Isi / 4",
-            "Organisasi / 2", "Tata bahasa / 2", "Mekanik / 2",
-        ]
-        st.dataframe(
-            table.style.format(
-                {
-                    "Skor desimal": "{:.2f}",
-                    "Isi / 4": "{:.2f}",
-                    "Organisasi / 2": "{:.2f}",
-                    "Tata bahasa / 2": "{:.2f}",
-                    "Mekanik / 2": "{:.2f}",
-                }
-            ),
-            use_container_width=True,
-            hide_index=True,
-        )
-
         for row in detail.to_dict("records"):
-            with st.expander(
-                f"Soal {row['question_no']} · skor {row['score_rounded']}/10 "
-                f"(± {format_number(MARGIN_BUTIR, 1)})"
-            ):
+            st.markdown(
+                kartu_butir_html(int(row["question_no"]), float(row["score_decimal"]), row),
+                unsafe_allow_html=True,
+            )
+            with st.expander(f"Soal {row['question_no']} · pertanyaan dan jawaban"):
                 st.markdown("**Pertanyaan**")
                 st.write(row["question_text"])
                 st.markdown("**Jawaban**")
                 st.write(row["answer_text"])
-                rubric_cols = st.columns(4)
-                for col, key in zip(rubric_cols, ("isi", "organisasi", "tata_bahasa", "mekanik")):
-                    with col:
-                        st.metric(
-                            RUBRIC_LABELS[key],
-                            f"{float(row[key] or 0):.2f}",
-                            help=f"Skor maksimum {RUBRIC_MAX[key]}",
-                        )
 
         csv_frame = detail.copy()
         csv_frame.insert(
@@ -2340,19 +2456,16 @@ def render_trial_result() -> None:
     )
     render_penjelasan_rentang()
 
+    st.markdown("### Rincian per soal")
+    render_keterangan_rubrik()
+
     for idx, item in enumerate(result["per_soal"], start=1):
-        with st.expander(
-            f"Soal {idx} — skor {int(item['skor_bulat'])}/10 (± {format_number(MARGIN_BUTIR, 1)})"
-        ):
-            st.markdown(f"**Jawaban:** {responses[idx - 1]['answer_text']}")
-            rubric_cols = st.columns(4)
-            for col, key in zip(rubric_cols, ("isi", "organisasi", "tata_bahasa", "mekanik")):
-                with col:
-                    st.metric(
-                        RUBRIC_LABELS[key],
-                        f"{float(item[key]):.2f}",
-                        help=f"Skor maksimum {RUBRIC_MAX[key]}",
-                    )
+        st.markdown(
+            kartu_butir_html(idx, float(item["skor"]), item),
+            unsafe_allow_html=True,
+        )
+        with st.expander(f"Soal {idx} · jawaban"):
+            st.write(responses[idx - 1]["answer_text"])
 
     gate = st.session_state.get("guest_gate")
     if gate:
@@ -2462,7 +2575,6 @@ def render_admin_dashboard() -> None:
     with d:
         stat_card("Rata-rata nilai", f"{avg_score:.1f}" if n_attempts else "—", "Skala 0–100")
 
-    st.write("")
     st.markdown("### Aktivitas terbaru")
     if attempts.empty:
         st.info("Belum ada penilaian yang masuk.")
