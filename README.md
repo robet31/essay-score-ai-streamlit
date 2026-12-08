@@ -11,6 +11,29 @@ Aplikasi Streamlit untuk implementasi penelitian Automated Essay Scoring (AES) B
 - `.streamlit/secrets.toml.example`: contoh konfigurasi Admin dan token GitHub opsional.
 - `MODEL_SOURCE.md`: lokasi sumber model penelitian.
 - `tests/smoke_test.py`: pemeriksaan sintaks, struktur project, dan kontrak inferensi tanpa encoder eksternal.
+- `tests/test_database.py`: pendaftaran, autentikasi, profil, status akun, dan penyimpanan hasil.
+- `tests/test_inferensi.py`: fitur bentuk/kunci, validasi nomor soal, dan prediksi tanpa encoder eksternal.
+- `tests/test_model_package.py`: validasi `model_terbaik.pkl` dan kecocokan metrik dengan CSV notebook.
+- `tests/test_app_flows.py`: alur UI (landing, daftar, masuk, uji coba, dashboard admin) memakai `streamlit.testing`.
+
+## Identitas penulis
+
+- Nama: **Arraffi Abqori Nur Azizi**
+- Program studi: S1 Sistem Informasi, Fakultas Teknik, Universitas Trunojoyo Madura
+- LinkedIn: <https://www.linkedin.com/in/arraffi-abqori-nur-azizi>
+- Headline: _Information Systems Student · NLP & Automated Essay Scoring · Python, Streamlit_
+
+NIM ditampilkan otomatis pada landing page dan footer bila variabel lingkungan `AES_AUTHOR_NIM` diisi (atau isi langsung `AUTHOR["nim"]` pada `app.py`). Identitas dan tautan LinkedIn tidak memerlukan konfigurasi tambahan.
+
+## Sumber angka dan kesesuaian dengan dataset
+
+Angka di aplikasi tidak diketik ulang secara terpisah. Semuanya diambil dari satu sumber pada `app.py` (`STATIC_MODEL_RESULTS`, `BOOTSTRAP_CI`, `DATASET_INFO`) dan diuji terhadap berkas aslinya:
+
+- Dataset: `dataset/dataset-essai-scoring-2026-11-28.xlsx`, sheet `Dataset Gabungan` pada repository `robet31/Project-Hybrid-AES`. Isinya 259 baris peserta (2 baris awal adalah header soal dan label rubrik) × 10 soal = **2.590 jawaban**. Komposisi sekolah: SMK Krian 1 Sidoarjo 135, SMAN 3 Pamekasan 103, SMAN 1 Porong 21. Rata-rata nilai total 90,87 (median 94); 81,2% skor per butir berada di 9–10.
+- Metrik: `hasil-running/Gabungan_S1_S2_S3/2026-12-07_1018/hasil_pemilihan_model.csv` dan `hasil_pemilihan_model_uji.csv`, yaitu run yang menghasilkan `model_terbaik.pkl`. QWK tuned S1 0,7202 · S2 0,7062 · S3 0,7250; AC2-q S3 0,9789; AC2-l S3 0,8969. Bootstrap: S3 belum terbukti berbeda dari S1 (CI −0,0012 s.d. 0,0115) dan berbeda dari S2 (CI 0,0060 s.d. 0,0327).
+- Teks 10 soal pada aplikasi berasal dari `soal_teks` di dalam paket model dan identik dengan header soal dataset (setelah normalisasi spasi).
+
+> Catatan: tabel pada README repository penelitian menampilkan snapshot run yang lebih baru (QWK 0,6508–0,6604). Snapshot itu bukan run yang menghasilkan `model_terbaik.pkl` yang dipakai aplikasi ini, sehingga angkanya berbeda. Halaman **Model** pada panel admin menjelaskan perbedaan ini secara eksplisit.
 
 ## Model penelitian
 
@@ -79,8 +102,18 @@ Aplikasi memakai SQLite lokal (`aes_app.db`). Ini sesuai untuk pengembangan dan 
 ## Pengujian
 
 ```bash
-python -m py_compile app.py inferensi_aes.py tests/smoke_test.py
+python -m py_compile app.py inferensi_aes.py tests/*.py
 python tests/smoke_test.py
+python -m pytest tests -q
 ```
+
+Cakupan pengujian:
+
+1. **Basis data dan autentikasi** — pendaftaran valid/tidak valid, username ganda, kata sandi pendek, akun nonaktif, profil, admin tidak bisa dinonaktifkan, simpan/baca hasil, ekspor CSV.
+2. **Inferensi** — 15 fitur bentuk, 5 fitur kunci, pembersihan spasi, batas nomor soal, rentang skor rubrik, dan total 10 soal tanpa mengunduh encoder.
+3. **Paket model** — struktur `model_terbaik.pkl`, 10 soal/kunci, 32 fitur numerik, bentuk koefisien, serta kecocokan QWK/AC2/MAE dengan CSV notebook.
+4. **Alur UI** — landing page (identitas penulis, LinkedIn, angka dataset), pengalihan halaman terlindungi, daftar → masuk → dashboard, uji coba tanpa akun sampai pemeriksaan jawaban, dan panel admin (dashboard, model, pengguna).
+
+Pengujian alur memakai `streamlit.testing.v1.AppTest` sehingga tidak memerlukan browser. Prediksi dengan encoder BGE-M3/IndoELECTRA asli tetap membutuhkan unduhan model dari Hugging Face dan tidak dijalankan pada pengujian otomatis.
 
 Selain itu, pengujian langsung terhadap `model_terbaik.pkl` asli dan encoder Hugging Face telah dilakukan (validasi paket S3 Hybrid + prediksi 10 soal) dan lolos. Mekanisme unduh otomatis dari GitHub juga tetap tersedia sebagai cadangan.

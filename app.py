@@ -46,16 +46,80 @@ def _asset_data_uri(nama: str) -> str:
         return ""
     return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
 
+# Identitas penulis skripsi. NIM opsional: isi AES_AUTHOR_NIM atau variabel
+# AUTHOR["nim"] di bawah, dan chip NIM otomatis muncul di landing page serta footer.
+AUTHOR = {
+    "nama": "Arraffi Abqori Nur Azizi",
+    "nim": os.getenv("AES_AUTHOR_NIM", "").strip(),
+    "prodi": "S1 Sistem Informasi",
+    "fakultas": "Fakultas Teknik",
+    "kampus": "Universitas Trunojoyo Madura",
+    "linkedin": "https://www.linkedin.com/in/arraffi-abqori-nur-azizi",
+    "headline": (
+        "Information Systems Student · NLP & Automated Essay Scoring · "
+        "Python, Streamlit"
+    ),
+}
+
+# Seluruh angka evaluasi diambil apa adanya dari run notebook gabungan S1-S3
+# (hasil_pemilihan_model.csv) dan dari paket model_terbaik.pkl yang dipakai app.
+METRIC_RUN = "hasil-running/Gabungan_S1_S2_S3/2026-12-07_1018"
+
 STATIC_MODEL_RESULTS = {
-    "S1 BGE-M3": {"QWK": 0.7202, "MAE": 0.6202, "RMSE": 0.8689, "Pearson": 0.7390},
-    "S2 IndoELECTRA": {"QWK": 0.7062, "MAE": 0.6304, "RMSE": 0.8851, "Pearson": 0.7274},
+    "S1 BGE-M3": {
+        "QWK": 0.7201527899006068,
+        "AC2_q": 0.9783632450640064,
+        "AC2_l": 0.8952504048942498,
+        "MAE": 0.6202256794807549,
+        "RMSE": 0.8689343873288954,
+        "Pearson": 0.7390269254658348,
+    },
+    "S2 IndoELECTRA": {
+        "QWK": 0.7061958790609169,
+        "AC2_q": 0.977313367374467,
+        "AC2_l": 0.8938984149943666,
+        "MAE": 0.6303855094234634,
+        "RMSE": 0.885109689488302,
+        "Pearson": 0.7274338992961226,
+    },
     "S3 Hybrid": {
-        "QWK": 0.7250,
-        "AC2_q": 0.9789,
-        "AC2_l": 0.8969,
-        "MAE": 0.6201,
-        "RMSE": 0.8680,
-        "Pearson": 0.7397,
+        "QWK": 0.7250111359933611,
+        "AC2_q": 0.9789080976024307,
+        "AC2_l": 0.8968573568480199,
+        "MAE": 0.6201001808560409,
+        "RMSE": 0.8680273814830626,
+        "Pearson": 0.7397011578230696,
+    },
+}
+
+# Uji bootstrap per siswa (10.000 iterasi, koreksi Holm): S3 sebagai pembanding.
+BOOTSTRAP_CI = {
+    "S1 BGE-M3": {
+        "delta": 0.004858346092754262,
+        "bawah": -0.001172842793220305,
+        "atas": 0.011512974826985403,
+        "beda": False,
+    },
+    "S2 IndoELECTRA": {
+        "delta": 0.018815256932444235,
+        "bawah": 0.0060325164530596305,
+        "atas": 0.032719541502663804,
+        "beda": True,
+    },
+}
+
+# Statistik dataset/dataset-essai-scoring-2026-11-28.xlsx (sheet Dataset Gabungan).
+DATASET_INFO = {
+    "peserta": 259,
+    "soal": 10,
+    "jawaban": 2590,
+    "rata_rata": 90.87,
+    "median": 94.0,
+    "skor_9_10": 81.2,
+    "sekolah": {
+        "SMK Krian 1 Sidoarjo": 135,
+        "SMAN 3 Pamekasan": 103,
+        "SMAN 1 Porong": 21,
     },
 }
 
@@ -301,7 +365,9 @@ st.markdown(
     }
     .si-badge {
         display: inline-flex;
-        align-items: center;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 3px 7px;
         min-block-size: 44px;
         padding: 8px 16px;
         border: 1px solid #c8dcf3;
@@ -328,6 +394,7 @@ st.markdown(
     }
     .intro-copy {
         margin: 0;
+        align-self: center;
         color: #35465c;
         font-size: .96rem;
         line-height: 1.7;
@@ -433,10 +500,79 @@ st.markdown(
         text-transform: uppercase;
         letter-spacing: .06em;
     }
+    .author-card {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        align-items: center;
+        gap: 12px 14px;
+        margin-top: 16px;
+        padding: 16px;
+        border: 1px solid #e3ecf7;
+        border-radius: 16px;
+        background: #f7faff;
+    }
+    .author-avatar {
+        width: 46px;
+        height: 46px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        color: white;
+        background: linear-gradient(145deg, #315f9f, #14243a);
+        font-weight: 800;
+        letter-spacing: .02em;
+    }
+    .author-body { min-inline-size: 0; }
+    .author-name {
+        color: var(--navy);
+        font-size: 1.02rem;
+        font-weight: 800;
+        letter-spacing: -.01em;
+    }
+    .author-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 7px;
+    }
+    .author-chip {
+        padding: 4px 9px;
+        border: 1px solid #dce6f2;
+        border-radius: 999px;
+        background: #ffffff;
+        color: #42536a;
+        font-size: .74rem;
+        font-weight: 700;
+    }
+    .author-headline {
+        margin: 9px 0 0;
+        color: #5b6b80;
+        font-size: .82rem;
+        line-height: 1.5;
+    }
+    .author-link {
+        grid-column: 1 / -1;
+        padding: 8px 12px;
+        border-radius: 10px;
+        background: #0a66c2;
+        color: #ffffff !important;
+        font-size: .8rem;
+        font-weight: 700;
+        text-align: center;
+        text-decoration: none !important;
+        white-space: nowrap;
+    }
+    .footer-note a {
+        color: #315f9f;
+        font-weight: 650;
+        text-decoration: none;
+    }
     @media (max-width: 700px) {
         .hero { padding: 34px 24px; border-radius: 19px; }
         .block-container { padding-left: 1rem; padding-right: 1rem; }
         .hero h1 { font-size: 2.15rem; }
+        .author-card { padding: 14px; }
     }
     </style>
     """,
@@ -676,6 +812,12 @@ def save_attempt(
         attempt_id = int(cur.lastrowid)
 
         for question_no, item in enumerate(responses, start=1):
+            # inferensi_aes.prediksi() memakai kunci "skor"/"skor_bulat";
+            # kunci Inggris tetap diterima agar pemanggil lama tidak rusak.
+            skor = item.get("skor", item.get("score"))
+            if skor is None:
+                raise KeyError("Item jawaban tidak memiliki skor.")
+            skor_bulat = item.get("skor_bulat", item.get("score_bulat", round(float(skor))))
             conn.execute(
                 """
                 INSERT INTO responses
@@ -688,8 +830,8 @@ def save_attempt(
                     question_no,
                     item["question_text"],
                     item["answer_text"],
-                    float(item["score"]),
-                    int(item["score_bulat"]),
+                    float(skor),
+                    int(skor_bulat),
                     float(item.get("isi", 0)),
                     float(item.get("organisasi", 0)),
                     float(item.get("tata_bahasa", 0)),
@@ -881,9 +1023,38 @@ def model_qwk(paket: dict[str, Any] | None) -> float | None:
         return None
     value = paket.get("evaluasi_cv", {}).get("QWK")
     try:
-        return float(value) if value is not None else 0.7250
+        return float(value) if value is not None else STATIC_MODEL_RESULTS["S3 Hybrid"]["QWK"]
     except (TypeError, ValueError):
-        return 0.7250
+        return STATIC_MODEL_RESULTS["S3 Hybrid"]["QWK"]
+
+
+def format_number(value: float, digits: int = 4, suffix: str = "") -> str:
+    """Format angka dengan koma desimal gaya Indonesia."""
+    return f"{float(value):.{digits}f}".replace(".", ",") + suffix
+
+
+def format_integer(value: int) -> str:
+    """Format ribuan dengan titik gaya Indonesia (2590 -> 2.590)."""
+    return f"{int(value):,}".replace(",", ".")
+
+
+def author_card_html() -> str:
+    nim_chip = (
+        f'<span class="author-chip">NIM {AUTHOR["nim"]}</span>' if AUTHOR["nim"] else ""
+    )
+    # Sengaja satu baris: HTML multi-baris yang menjorok di dalam markdown
+    # Streamlit akan dianggap blok kode, bukan elemen HTML.
+    return (
+        '<div class="author-card"><div class="author-avatar">AA</div>'
+        f'<div class="author-body"><div class="author-name">{AUTHOR["nama"]}</div>'
+        f'<div class="author-meta">{nim_chip}'
+        f'<span class="author-chip">{AUTHOR["prodi"]}</span>'
+        f'<span class="author-chip">{AUTHOR["fakultas"]}</span>'
+        '<span class="author-chip">UTM</span></div>'
+        f'<p class="author-headline">“{AUTHOR["headline"]}”</p></div>'
+        f'<a class="author-link" href="{AUTHOR["linkedin"]}" target="_blank" rel="noopener">LinkedIn ↗</a>'
+        '</div>'
+    )
 
 
 # ---------------------------------------------------------------------
@@ -960,6 +1131,7 @@ def render_topbar() -> None:
                 st.session_state.pop("trial_result", None)
                 for idx in range(1, 11):
                     st.session_state.pop(f"answer_{idx}", None)
+                st.session_state.pop("draft_answers", None)
                 st.session_state.pop("assessment_question", None)
                 go("home")
 
@@ -967,10 +1139,13 @@ def render_topbar() -> None:
 
 
 def render_footer() -> None:
+    nim_text = f" · NIM {AUTHOR['nim']}" if AUTHOR["nim"] else ""
     st.markdown(
-        """
+        f"""
         <div class="footer-note">
-            RUANG NILAI · PROTOTIPE PENELITIAN AUTOMATED ESSAY SCORING
+            <strong>RUANG NILAI</strong> · PROTOTIPE PENELITIAN AUTOMATED ESSAY SCORING
+            <br/>{AUTHOR["nama"]}{nim_text} · {AUTHOR["prodi"]}, {AUTHOR["fakultas"]}, {AUTHOR["kampus"]}
+            <br/><a href="{AUTHOR["linkedin"]}" target="_blank" rel="noopener">LinkedIn</a> · Tugas Akhir 2026
             <br/>Hasil sistem merupakan estimasi model dan perlu ditinjau oleh pendidik sebelum digunakan sebagai keputusan akhir.
         </div>
         """,
@@ -1023,10 +1198,12 @@ def render_landing() -> None:
                         <div class="intro-kicker">Tugas Akhir S1 Sistem Informasi · 2026</div>
                         <h2>Ruang Nilai: Penilaian Esai Otomatis Bahasa Indonesia</h2>
                         <p class="intro-copy">
-                            Dikembangkan oleh <strong>Arraffi Abqori Nur Azizi</strong> sebagai Tugas Akhir S1
-                            Sistem Informasi. Aplikasi ini membantu penilaian jawaban esai siswa secara
-                            otomatis dengan mempertahankan ejaan, tanda baca, dan susunan kalimat asli.
+                            Dikembangkan oleh <strong>{AUTHOR["nama"]}</strong> sebagai Tugas Akhir
+                            {AUTHOR["prodi"]}, {AUTHOR["fakultas"]}, {AUTHOR["kampus"]}. Aplikasi ini
+                            membantu penilaian jawaban esai siswa secara otomatis dengan mempertahankan
+                            ejaan, tanda baca, dan susunan kalimat asli.
                         </p>
+                        {author_card_html()}
                     </div>
                     <ul class="intro-tags">
                         <li>Metode: BGE-M3 + IndoELECTRA</li>
@@ -1046,9 +1223,9 @@ def render_landing() -> None:
                         Regression memprediksi empat dimensi rubrik sekaligus skor holistik.
                     </p>
                     <div class="mini-stats">
-                        <div class="mini-stat"><span>Jawaban</span><strong>2.590</strong></div>
-                        <div class="mini-stat"><span>Soal</span><strong>10 butir</strong></div>
-                        <div class="mini-stat"><span>QWK tuned</span><strong>0,7250</strong></div>
+                        <div class="mini-stat"><span>Jawaban</span><strong>{format_integer(DATASET_INFO["jawaban"])}</strong></div>
+                        <div class="mini-stat"><span>Peserta</span><strong>{DATASET_INFO["peserta"]}</strong></div>
+                        <div class="mini-stat"><span>QWK tuned</span><strong>{format_number(STATIC_MODEL_RESULTS["S3 Hybrid"]["QWK"])}</strong></div>
                         <div class="mini-stat"><span>Rubrik</span><strong>4 aspek</strong></div>
                     </div>
                 </article>
@@ -1076,11 +1253,19 @@ def render_landing() -> None:
     st.write("")
     c1, c2, c3, c4 = st.columns(4)
     with c1:
-        stat_card("Jawaban penelitian", "2.590", "259 peserta × 10 soal")
+        stat_card(
+            "Jawaban penelitian",
+            format_integer(DATASET_INFO["jawaban"]),
+            f'{DATASET_INFO["peserta"]} peserta × {DATASET_INFO["soal"]} soal',
+        )
     with c2:
         stat_card("Model terpilih", "S3 Hybrid", "BGE-M3 + IndoELECTRA")
     with c3:
-        stat_card("QWK tuned", "0,7250", "Validasi silang 5-fold")
+        stat_card(
+            "QWK tuned",
+            format_number(STATIC_MODEL_RESULTS["S3 Hybrid"]["QWK"]),
+            "Validasi silang bersarang 5×5",
+        )
     with c4:
         stat_card("Dimensi rubrik", "4", "Isi, organisasi, bahasa, mekanik")
 
@@ -1201,15 +1386,46 @@ def render_about() -> None:
     st.markdown("### Perbandingan hasil validasi silang")
     comparison = pd.DataFrame(
         [
-            {"Skenario": "S1 BGE-M3", "QWK": 0.7202, "MAE": 0.6202, "RMSE": 0.8689},
-            {"Skenario": "S2 IndoELECTRA", "QWK": 0.7062, "MAE": 0.6304, "RMSE": 0.8851},
-            {"Skenario": "S3 Hybrid", "QWK": 0.7250, "MAE": 0.6201, "RMSE": 0.8680},
+            {"Skenario": nama, **{kunci: metrik[kunci] for kunci in ("QWK", "AC2_q", "AC2_l", "MAE", "RMSE", "Pearson")}}
+            for nama, metrik in STATIC_MODEL_RESULTS.items()
         ]
     )
     st.dataframe(
-        comparison.style.format({"QWK": "{:.4f}", "MAE": "{:.4f}", "RMSE": "{:.4f}"}),
+        comparison.style.format({kunci: "{:.4f}" for kunci in ("QWK", "AC2_q", "AC2_l", "MAE", "RMSE", "Pearson")}),
         use_container_width=True,
         hide_index=True,
+    )
+    st.caption(
+        f"Sumber: {MODEL_GITHUB_REPO}/{METRIC_RUN}/hasil_pemilihan_model.csv "
+        "(QWK tuned, validasi silang bersarang 5 outer × 5 inner)."
+    )
+
+    st.write("")
+    st.markdown("### Dataset penelitian")
+    dataset_cols = st.columns(4)
+    with dataset_cols[0]:
+        stat_card("Paket jawaban", format_integer(DATASET_INFO["peserta"]), "Satu paket = 10 soal")
+    with dataset_cols[1]:
+        stat_card(
+            "Jawaban berlabel",
+            format_integer(DATASET_INFO["jawaban"]),
+            f'{DATASET_INFO["peserta"]} × {DATASET_INFO["soal"]} soal',
+        )
+    with dataset_cols[2]:
+        stat_card("Rata-rata nilai", format_number(DATASET_INFO["rata_rata"], 2), "Median 94 dari 100")
+    with dataset_cols[3]:
+        stat_card("Skor 9–10", format_number(DATASET_INFO["skor_9_10"], 1, "%"), "Dominasi distribusi skor")
+    st.dataframe(
+        pd.DataFrame(
+            [{"Sekolah": nama, "Peserta": jumlah} for nama, jumlah in DATASET_INFO["sekolah"].items()]
+            + [{"Sekolah": "Total", "Peserta": DATASET_INFO["peserta"]}]
+        ),
+        use_container_width=True,
+        hide_index=True,
+    )
+    st.caption(
+        "Sumber: dataset/dataset-essai-scoring-2026-11-28.xlsx, sheet Dataset Gabungan "
+        "pada repository penelitian. Skor per butir 0–10; nilai total 0–100."
     )
 
     st.markdown("### Batas interpretasi")
@@ -1384,11 +1600,14 @@ def render_assessment(user: dict[str, Any]) -> None:
     st.caption("Encoder BGE-M3 dan IndoELECTRA dimuat dari Hugging Face saat inferensi pertama. Proses awal membutuhkan internet dan memori yang memadai.")
 
     total_soal = len(soal)
+    draft_answers = st.session_state.setdefault("draft_answers", {})
     for idx in range(1, total_soal + 1):
-        st.session_state.setdefault(f"answer_{idx}", "")
+        draft_answers.setdefault(idx, "")
     st.session_state.setdefault("assessment_question", 1)
     current = max(1, min(int(st.session_state["assessment_question"]), total_soal))
-    answered_count = sum(bool(str(st.session_state.get(f"answer_{idx}", "")).strip()) for idx in range(1, total_soal + 1))
+    if f"answer_{current}" not in st.session_state:
+        st.session_state[f"answer_{current}"] = draft_answers.get(current, "")
+    answered_count = sum(bool(str(draft_answers.get(idx, "")).strip()) for idx in range(1, total_soal + 1))
 
     st.progress(answered_count / total_soal, text=f"{answered_count} dari {total_soal} soal sudah diisi")
     st.markdown("#### Navigasi soal")
@@ -1397,7 +1616,7 @@ def render_assessment(user: dict[str, Any]) -> None:
         for offset, col in enumerate(cols):
             qno = row_start + offset
             with col:
-                is_answered = bool(str(st.session_state.get(f"answer_{qno}", "")).strip())
+                is_answered = bool(str(draft_answers.get(qno, "")).strip())
                 label = ("✓ " if is_answered else "○ ") + str(qno)
                 if st.button(
                     label,
@@ -1405,32 +1624,36 @@ def render_assessment(user: dict[str, Any]) -> None:
                     type="primary" if qno == current else "secondary",
                     use_container_width=True,
                 ):
+                    draft_answers[current] = st.session_state.get(f"answer_{current}", "")
                     st.session_state["assessment_question"] = qno
                     st.rerun()
 
-    st.markdown('<div class="surface">', unsafe_allow_html=True)
-    st.markdown(f'<div class="section-kicker">Soal {current} dari {total_soal}</div>', unsafe_allow_html=True)
-    st.markdown(f"### {soal[current - 1]}")
-    st.text_area(
-        "Jawaban Anda",
-        key=f"answer_{current}",
-        height=260,
-        placeholder="Tuliskan jawaban esai Anda secara jelas dan lengkap...",
-        help="Jawaban akan diproses oleh model Automated Essay Scoring setelah seluruh soal selesai.",
-    )
-    st.markdown('</div>', unsafe_allow_html=True)
+    with st.container(border=True):
+        st.markdown(f'<div class="section-kicker">Soal {current} dari {total_soal}</div>', unsafe_allow_html=True)
+        st.markdown(f"### {soal[current - 1]}")
+        st.text_area(
+            "Jawaban Anda",
+            key=f"answer_{current}",
+            height=260,
+            placeholder="Tuliskan jawaban esai Anda secara jelas dan lengkap...",
+            help="Jawaban akan diproses oleh model Automated Essay Scoring setelah seluruh soal selesai.",
+            on_change=lambda q=current: st.session_state["draft_answers"].__setitem__(q, st.session_state.get(f"answer_{q}", "")),
+        )
 
     nav_left, nav_right, nav_review = st.columns([1, 1, 1.5])
     with nav_left:
         if st.button("← Sebelumnya", disabled=current == 1, use_container_width=True):
+            draft_answers[current] = st.session_state.get(f"answer_{current}", "")
             st.session_state["assessment_question"] = current - 1
             st.rerun()
     with nav_right:
         if st.button("Selanjutnya →", disabled=current == total_soal, type="secondary", use_container_width=True):
+            draft_answers[current] = st.session_state.get(f"answer_{current}", "")
             st.session_state["assessment_question"] = current + 1
             st.rerun()
     with nav_review:
         if st.button("Periksa jawaban", type="primary", use_container_width=True):
+            draft_answers[current] = st.session_state.get(f"answer_{current}", "")
             st.session_state["page"] = "assessment_review"
             st.rerun()
 
@@ -1444,7 +1667,8 @@ def render_assessment_review(user: dict[str, Any]) -> None:
         return
 
     soal = paket.get("soal_teks", [])
-    answers = [str(st.session_state.get(f"answer_{idx}", "")) for idx in range(1, len(soal) + 1)]
+    draft_answers = st.session_state.get("draft_answers", {})
+    answers = [str(draft_answers.get(idx, st.session_state.get(f"answer_{idx}", ""))) for idx in range(1, len(soal) + 1)]
     missing = [idx for idx, answer in enumerate(answers, start=1) if not answer.strip()]
     if missing:
         st.warning("Masih ada jawaban yang kosong: " + ", ".join(map(str, missing)))
@@ -1509,6 +1733,7 @@ def render_assessment_review(user: dict[str, Any]) -> None:
                 target_page = "result"
             for idx in range(1, len(soal) + 1):
                 st.session_state.pop(f"answer_{idx}", None)
+            st.session_state.pop("draft_answers", None)
             st.session_state.pop("assessment_question", None)
             st.session_state["page"] = target_page
             st.rerun()
@@ -1873,6 +2098,11 @@ def render_admin_model() -> None:
         st.caption("Model diambil otomatis dari repository GitHub penelitian. Jika repository privat, isi token baca pada Streamlit Secrets.")
     else:
         st.success(f"Paket aktif: {paket.get('skenario', 'Tidak diketahui')}")
+        st.caption(
+            f"Versi paket {paket.get('versi', '—')} · alpha Ridge "
+            f"{format_number(float(paket.get('alpha', 0)), 4)} · "
+            f"sumber {MODEL_GITHUB_REPO}/{METRIC_RUN}/model_terbaik.pkl"
+        )
         st.write("Model embedding:", ", ".join(paket.get("model_names", {}).values()))
         st.write("Panjang token maksimum:", paket.get("max_len", "—"))
         st.write("Jumlah soal:", len(paket.get("soal_teks", [])))
@@ -1891,17 +2121,42 @@ def render_admin_model() -> None:
                     st.metric(label, f"{float(value):.4f}" if value is not None else "—")
 
     st.markdown("### Perbandingan tiga skenario")
-    table = pd.DataFrame(
-        [
-            {"Skenario": "S1 BGE-M3", "QWK tuned": 0.7202, "CI S3 − S1": "−0,0012 s.d. 0,0115"},
-            {"Skenario": "S2 IndoELECTRA", "QWK tuned": 0.7062, "CI S3 − S2": "0,0060 s.d. 0,0327"},
-            {"Skenario": "S3 Hybrid", "QWK tuned": 0.7250, "Status": "QWK tertinggi"},
-        ]
-    )
+    baris = []
+    for nama, metrik in STATIC_MODEL_RESULTS.items():
+        ci = BOOTSTRAP_CI.get(nama)
+        baris.append(
+            {
+                "Skenario": nama,
+                "QWK tuned": metrik["QWK"],
+                "MAE": metrik["MAE"],
+                "RMSE": metrik["RMSE"],
+                "ΔQWK (S3 − pembanding)": None if ci is None else ci["delta"],
+                "CI 95% bawah": None if ci is None else ci["bawah"],
+                "CI 95% atas": None if ci is None else ci["atas"],
+                "Beda terbukti (Holm)": "—" if ci is None else ("Ya" if ci["beda"] else "Belum"),
+            }
+        )
+    table = pd.DataFrame(baris)
     st.dataframe(
-        table.style.format({"QWK tuned": "{:.4f}"}),
+        table.style.format(
+            {
+                "QWK tuned": "{:.4f}",
+                "MAE": "{:.4f}",
+                "RMSE": "{:.4f}",
+                "ΔQWK (S3 − pembanding)": "{:.4f}",
+                "CI 95% bawah": "{:.4f}",
+                "CI 95% atas": "{:.4f}",
+            },
+            na_rep="—",
+        ),
         use_container_width=True,
         hide_index=True,
+    )
+    st.caption(
+        f"Sumber: {MODEL_GITHUB_REPO}/{METRIC_RUN}/hasil_pemilihan_model.csv dan "
+        "hasil_pemilihan_model_uji.csv. Snapshot terbaru pada README repository berasal dari "
+        "run eksperimen lain, sehingga angkanya berbeda; aplikasi ini memakai paket "
+        "model_terbaik.pkl dari run di atas."
     )
     st.info(
         "S3 dipilih karena QWK tuned tertinggi. Bootstrap menunjukkan S3 setara dengan S1 "

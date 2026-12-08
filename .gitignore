@@ -5,3 +5,5 @@ __pycache__/
 aes_app.db
 cache_embedding/
 model_*.pkl
+.tmp/
+.pytest_cache/
