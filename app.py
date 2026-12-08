@@ -28,6 +28,7 @@ st.set_page_config(
     page_icon="✦",
     layout="wide",
     initial_sidebar_state="collapsed",
+    menu_items={"Get help": None, "Report a bug": None, "About": None},
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -468,10 +469,11 @@ st.markdown(
     }
     div.stButton > button, div.stFormSubmitButton > button {
         border-radius: 11px;
-        min-height: 42px;
-        font-weight: 650;
-        border: 1px solid #d8e1ec;
+        min-height: 44px;
+        font-weight: 700;
+        border: 1px solid #c9d6e6;
         transition: all .15s ease;
+        box-shadow: 0 1px 2px rgba(20, 36, 58, .06);
     }
     div.stButton > button[kind="primary"],
     div.stFormSubmitButton > button[kind="primary"] {
@@ -479,15 +481,36 @@ st.markdown(
         border-color: #315f9f;
         color: white;
     }
+    div.stButton > button[kind="secondary"],
+    div.stFormSubmitButton > button[kind="secondary"] {
+        background: #eef4fb;
+        border-color: #315f9f;
+        color: #234a7d;
+    }
     div.stButton > button:hover,
     div.stFormSubmitButton > button:hover {
         border-color: #315f9f;
+        background: #f7faff;
         color: #234a7d;
     }
     div.stButton > button[kind="primary"]:hover,
     div.stFormSubmitButton > button[kind="primary"]:hover {
         background: #234a7d;
+        border-color: #234a7d;
         color: white;
+    }
+    div.stButton > button[kind="secondary"]:hover,
+    div.stFormSubmitButton > button[kind="secondary"]:hover {
+        background: #315f9f;
+        border-color: #315f9f;
+        color: white;
+    }
+    div.stButton > button:disabled,
+    div.stFormSubmitButton > button:disabled {
+        background: #eef1f5;
+        border-color: #d8e1ec;
+        color: #8a97a8;
+        box-shadow: none;
     }
     [data-testid="stTextInput"] input,
     [data-testid="stTextArea"] textarea,
