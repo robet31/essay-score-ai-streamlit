@@ -13,10 +13,30 @@ Contoh pemakaian:
 `encode(nama_model, daftar_teks)` boleh diganti fungsi lain selama mengembalikan embedding (jumlah_teks x dimensi)
 yang dibuat dengan cara yang sama seperti saat pelatihan (BGE-M3: CLS + normalisasi; IndoELECTRA: mean pooling).
 """
+import gc
+import os
 import pickle
 import re
 
 import numpy as np
+
+
+def _batasi_thread_torch(torch):
+    """Batasi jumlah thread CPU agar tidak berebut dengan thread lain (mis. UI).
+
+    torch memakai semua core secara default; di instance kecil ini membuat proses
+    pemuatan model dan pemrosesan halaman saling memperlambat. Nilai bisa diatur
+    lewat env AES_TORCH_THREADS.
+    """
+    try:
+        jumlah = int(os.getenv("AES_TORCH_THREADS", "2"))
+    except ValueError:
+        jumlah = 2
+    jumlah = max(1, jumlah)
+    try:
+        torch.set_num_threads(jumlah)
+    except Exception:
+        pass
 
 SINGKATAN = re.compile(r"\b(yg|dg|dgn|tdk|krn|utk|gk|ga|gak|aja|bgt|sdh|udh)\b")
 
@@ -86,21 +106,30 @@ def buat_encoder(paket, batch_size=16):
             if "bge" not in muatan:
                 import torch
                 from sentence_transformers import SentenceTransformer
+                _batasi_thread_torch(torch)
                 model = SentenceTransformer(paket["model_names"]["bge"])
                 model.max_seq_length = paket["max_len"]
+                model.eval()
                 if torch.cuda.is_available():
                     model.half()
                 muatan["bge"] = model
+                gc.collect()
             emb = muatan["bge"].encode(teks, batch_size=batch_size, normalize_embeddings=True, show_progress_bar=False)
             return _l2(emb)
         if nama_model == "indo":
             import torch
             if "indo" not in muatan:
                 from transformers import AutoModel, AutoTokenizer
+                _batasi_thread_torch(torch)
                 device = "cuda" if torch.cuda.is_available() else "cpu"
                 tokenizer = AutoTokenizer.from_pretrained(paket["model_names"]["indo"])
-                model = AutoModel.from_pretrained(paket["model_names"]["indo"]).to(device).eval()
+                # low_cpu_mem_usage menurunkan puncak pemakaian RAM saat memuat
+                # bobot, penting pada instance kecil supaya tidak kehabisan memori.
+                model = AutoModel.from_pretrained(
+                    paket["model_names"]["indo"], low_cpu_mem_usage=True
+                ).to(device).eval()
                 muatan["indo"] = (tokenizer, model, device)
+                gc.collect()
             tokenizer, model, device = muatan["indo"]
             vocab = model.get_input_embeddings().num_embeddings          # ukuran kosakata model
             hasil = []

@@ -21,6 +21,10 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
+# Tokenizer paralel bisa bertabrakan dengan thread pemuatan model di latar
+# belakang; mematikannya membuat halaman lebih responsif saat model disiapkan.
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
 
 # ---------------------------------------------------------------------
 # Konfigurasi aplikasi
@@ -333,6 +337,105 @@ st.markdown(
         border-radius: 50%;
         background: #3e8b73;
         display: inline-block;
+    }
+    .status-pill.is-pending {
+        background: #fff6e8;
+        color: #8a5a12;
+    }
+    .status-pill.is-pending .status-dot {
+        background: #d38b1f;
+        animation: rn-pulse 1.4s ease-in-out infinite;
+    }
+    .status-pill.is-failed {
+        background: #fdecec;
+        color: #9b2c2c;
+    }
+    .status-pill.is-failed .status-dot { background: #c0392b; }
+    @keyframes rn-pulse {
+        0%, 100% { transform: scale(1); opacity: 1; }
+        50% { transform: scale(1.7); opacity: .45; }
+    }
+    /* Kartu rentang perkiraan skor pada halaman hasil. */
+    .estimate-card {
+        display: grid;
+        gap: 4px;
+        margin: 16px 0 6px;
+        padding: 18px 20px;
+        border: 1px solid #d7e5f6;
+        border-left: 4px solid var(--blue);
+        border-radius: var(--radius-md);
+        background: #f7faff;
+    }
+    .estimate-label {
+        color: #748196;
+        font-size: .76rem;
+        font-weight: 800;
+        letter-spacing: .07em;
+        text-transform: uppercase;
+    }
+    .estimate-value {
+        color: var(--navy);
+        font-size: 1.9rem;
+        line-height: 1.15;
+        font-weight: 800;
+        letter-spacing: -.03em;
+    }
+    .estimate-value span {
+        color: var(--blue);
+        font-size: 1.05rem;
+        font-weight: 700;
+        letter-spacing: 0;
+    }
+    .estimate-range {
+        color: #42536a;
+        font-size: .88rem;
+        line-height: 1.6;
+    }
+    /* Pop-up animasi saat aplikasi pertama kali dibuka. Murni CSS: muncul,
+       berputar, lalu memudar sendiri. pointer-events none supaya tidak
+       menghalangi klik, dan hanya ditampilkan sekali per sesi. */
+    .load-veil {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: grid;
+        place-items: center;
+        background: rgba(245, 247, 251, .93);
+        backdrop-filter: blur(3px);
+        pointer-events: none;
+        animation: rn-veil 2.4s ease forwards;
+    }
+    .load-veil-card {
+        display: grid;
+        justify-items: center;
+        gap: 12px;
+        padding: 22px 28px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        background: var(--paper);
+        box-shadow: 0 18px 50px rgba(20, 36, 58, .12);
+    }
+    .load-ring {
+        width: 34px;
+        height: 34px;
+        border: 3px solid #dce6f2;
+        border-top-color: var(--blue);
+        border-radius: 50%;
+        animation: rn-spin .85s linear infinite;
+    }
+    .load-text {
+        color: #35465c;
+        font-size: .9rem;
+        font-weight: 650;
+    }
+    @keyframes rn-spin { to { transform: rotate(360deg); } }
+    @keyframes rn-veil {
+        0%, 60% { opacity: 1; }
+        100% { opacity: 0; visibility: hidden; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .load-ring { animation-duration: 2.4s; }
+        .status-pill.is-pending .status-dot { animation: none; }
     }
     .step-number {
         width: 30px;
@@ -1180,9 +1283,42 @@ def tunggu_model_siap(status=None) -> None:
     while not _MODEL_WARMUP_SELESAI.wait(0.5):
         if status is not None:
             status(
-                "Menyiapkan mesin penilaian... "
-                f"({time.monotonic() - mulai:.0f} detik)"
+                "Menyiapkan mesin penilaian (memuat bobot BGE-M3 & IndoELECTRA). "
+                f"Sudah {time.monotonic() - mulai:.0f} detik..."
             )
+
+
+def status_model_html(paket: dict[str, Any]) -> str:
+    """Pil status mesin penilaian: siap, sedang disiapkan, atau gagal."""
+    skenario = paket.get("skenario", "S3 Hybrid")
+    if _MODEL_WARMUP_GAGAL:
+        return (
+            '<span class="status-pill is-failed"><span class="status-dot"></span>'
+            f'Mesin penilaian gagal disiapkan · {skenario}</span>'
+        )
+    if os.getenv("AES_WARMUP_MODELS", "1") == "0" or _MODEL_WARMUP_SELESAI.is_set():
+        return (
+            '<span class="status-pill"><span class="status-dot"></span>'
+            f'Model siap · {skenario}</span>'
+        )
+    return (
+        '<span class="status-pill is-pending"><span class="status-dot"></span>'
+        f'Menyiapkan mesin penilaian di latar belakang · {skenario}</span>'
+    )
+
+
+def tampilkan_loading_awal() -> None:
+    """Pop-up animasi sekali per sesi saat aplikasi pertama kali dibuka."""
+    if st.session_state.get("_loading_awal_ditampilkan"):
+        return
+    st.session_state["_loading_awal_ditampilkan"] = True
+    st.markdown(
+        '<div class="load-veil"><div class="load-veil-card">'
+        '<div class="load-ring"></div>'
+        '<div class="load-text">Menyiapkan Ruang Nilai…</div>'
+        "</div></div>",
+        unsafe_allow_html=True,
+    )
 
 
 def load_model_bundle(model_path: str, inference_path: str):
@@ -1225,6 +1361,57 @@ def format_number(value: float, digits: int = 4, suffix: str = "") -> str:
 def format_integer(value: int) -> str:
     """Format ribuan dengan titik gaya Indonesia (2590 -> 2.590)."""
     return f"{int(value):,}".replace(",", ".")
+
+
+# Rentang perkiraan skor diturunkan dari galat model pada data evaluasi, bukan
+# angka perkiraan: MAE 0,62 poin per butir (skala 0-10) dan RMSE 0,87 poin per
+# butir. Untuk total 10 butir, galat tiap butir dianggap saling bebas sehingga
+# batasnya 0,87 x akar(10) = 2,7 poin pada skala 0-100.
+_MAE_BUTIR = STATIC_MODEL_RESULTS["S3 Hybrid"]["MAE"]
+_RMSE_BUTIR = STATIC_MODEL_RESULTS["S3 Hybrid"]["RMSE"]
+MARGIN_BUTIR = round(_MAE_BUTIR, 1)
+MARGIN_TOTAL = round(_RMSE_BUTIR * (10 ** 0.5), 1)
+
+
+def rentang_skor(nilai: float, margin: float, maksimum: float = 100.0) -> str:
+    """Teks rentang estimasi seperti '88,5–93,9' dengan batas 0 sampai `maksimum`."""
+    bawah = max(0.0, float(nilai) - margin)
+    atas = min(maksimum, float(nilai) + margin)
+    return f"{format_number(bawah, 1)}–{format_number(atas, 1)}"
+
+
+def kartu_rentang_html(nilai: float, margin: float, maksimum: float = 100.0, satuan: str = "dari 100") -> str:
+    """Kartu '91,2 ± 2,7' beserta rentang dan penanda bahwa ini estimasi model."""
+    return (
+        '<div class="estimate-card">'
+        '<div class="estimate-label">Perkiraan skor model</div>'
+        f'<div class="estimate-value">{format_number(nilai, 1)} <span>± {format_number(margin, 1)}</span></div>'
+        f'<div class="estimate-range">Rentang {rentang_skor(nilai, margin, maksimum)} {satuan}. '
+        "Angka ini estimasi model, bukan nilai pasti.</div>"
+        "</div>"
+    )
+
+
+def render_penjelasan_rentang() -> None:
+    """Penjelasan singkat cara membaca rentang perkiraan skor di halaman hasil."""
+    with st.expander("Cara membaca rentang perkiraan skor"):
+        st.markdown(
+            "**Angka tengah** adalah prediksi model, sedangkan **±** adalah besar galat "
+            "tipikal model pada data evaluasi. Skor sebenarnya kemungkinan besar berada "
+            "di dalam rentang tersebut.",
+        )
+        st.markdown(
+            f"- **Per butir (skala 0–10):** MAE model {format_number(_MAE_BUTIR, 2)} poin, "
+            f"jadi selisih tipikal terhadap nilai guru sekitar {format_number(_MAE_BUTIR, 2)} "
+            f"poin dan ditampilkan sebagai ± {format_number(MARGIN_BUTIR, 1)}.\n"
+            f"- **Total 10 butir (skala 0–100):** galat tiap butir digabung, yaitu RMSE per "
+            f"butir {format_number(_RMSE_BUTIR, 2)} × √10 = ± {format_number(MARGIN_TOTAL, 1)} poin.\n"
+            "- **Bukan batas mutlak.** Selisih di luar rentang masih mungkin terjadi; "
+            "rentang membantu menilai seberapa besar ketidakpastian, bukan menjamin "
+            "nilai guru akan sama.\n"
+            f"- **Dasar kesepakatan:** QWK {format_number(STATIC_MODEL_RESULTS['S3 Hybrid']['QWK'], 4)} "
+            "dengan penilai manusia, jadi hasil tetap perlu ditinjau guru."
+        )
 
 
 def author_card_html() -> str:
@@ -1830,6 +2017,9 @@ def render_assessment(user: dict[str, Any]) -> None:
             "Aplikasi mengambil model_terbaik.pkl dari repository GitHub penelitian. "
             "Jika repository privat, atur [github] token di Streamlit Secrets."
         )
+        if st.button("Coba muat ulang model"):
+            _load_model_bundle_cached.clear()
+            st.rerun()
         return
 
     soal = paket.get("soal_teks", [])
@@ -1837,14 +2027,12 @@ def render_assessment(user: dict[str, Any]) -> None:
         st.error(f"Paket model memuat {len(soal)} soal. Aplikasi mengharapkan 10 soal.")
         return
 
-    st.markdown(
-        f'<span class="status-pill"><span class="status-dot"></span> Model aktif · {paket.get("skenario", "S3 Hybrid")}</span>',
-        unsafe_allow_html=True,
-    )
     siapkan_model_latar(paket, encoder)
+    st.markdown(status_model_html(paket), unsafe_allow_html=True)
     st.caption(
         "Kamu bisa langsung mengisi jawaban. Mesin penilaian disiapkan di latar belakang; "
-        "pemuatan pertama bisa memakan beberapa menit, setelah itu penilaian berjalan cepat."
+        "pemuatan pertama mengunduh bobot model (± 2,7 GB) dan bisa memakan beberapa menit. "
+        "Setelah itu penilaian berjalan cepat."
     )
 
     total_soal = len(soal)
@@ -2017,13 +2205,24 @@ def render_attempt_result(attempt_id: int, viewer: dict[str, Any]) -> None:
     with c:
         st.metric("Jawaban dinilai", f"{record['answer_count']} / 10")
 
+    st.markdown(
+        kartu_rentang_html(float(record["total_decimal"]), MARGIN_TOTAL),
+        unsafe_allow_html=True,
+    )
+    render_penjelasan_rentang()
+
     st.markdown("### Rincian per soal")
     if not detail.empty:
         table = detail[
             ["question_no", "score_rounded", "score_decimal", "isi", "organisasi", "tata_bahasa", "mekanik"]
         ].copy()
+        table.insert(
+            2,
+            "rentang",
+            [rentang_skor(float(nilai), MARGIN_BUTIR, 10.0) for nilai in detail["score_decimal"]],
+        )
         table.columns = [
-            "Soal", "Skor / 10", "Skor desimal", "Isi / 4",
+            "Soal", "Skor / 10", "Perkiraan rentang", "Skor desimal", "Isi / 4",
             "Organisasi / 2", "Tata bahasa / 2", "Mekanik / 2",
         ]
         st.dataframe(
@@ -2041,7 +2240,10 @@ def render_attempt_result(attempt_id: int, viewer: dict[str, Any]) -> None:
         )
 
         for row in detail.to_dict("records"):
-            with st.expander(f"Soal {row['question_no']} · skor {row['score_rounded']}/10"):
+            with st.expander(
+                f"Soal {row['question_no']} · skor {row['score_rounded']}/10 "
+                f"(± {format_number(MARGIN_BUTIR, 1)})"
+            ):
                 st.markdown("**Pertanyaan**")
                 st.write(row["question_text"])
                 st.markdown("**Jawaban**")
@@ -2064,8 +2266,9 @@ def render_attempt_result(attempt_id: int, viewer: dict[str, Any]) -> None:
         )
 
     st.info(
-        "Skor merupakan prediksi model berdasarkan pola data penelitian. "
-        "Gunakan hasil ini sebagai bahan bantu evaluasi, bukan sebagai satu-satunya dasar keputusan akademik."
+        "Skor merupakan prediksi model berdasarkan pola data penelitian, jadi tampil sebagai "
+        "perkiraan dengan rentang (contoh 91,2 ± 2,7), bukan nilai pasti. Gunakan hasil ini "
+        "sebagai bahan bantu evaluasi, bukan sebagai satu-satunya dasar keputusan akademik."
     )
 
     c1, c2 = st.columns(2)
@@ -2107,8 +2310,16 @@ def render_trial_result() -> None:
     with c3:
         st.metric("Jumlah jawaban", len(responses))
 
+    st.markdown(
+        kartu_rentang_html(float(result["total_desimal"]), MARGIN_TOTAL),
+        unsafe_allow_html=True,
+    )
+    render_penjelasan_rentang()
+
     for idx, item in enumerate(result["per_soal"], start=1):
-        with st.expander(f"Soal {idx} — skor {int(item['skor_bulat'])}/10"):
+        with st.expander(
+            f"Soal {idx} — skor {int(item['skor_bulat'])}/10 (± {format_number(MARGIN_BUTIR, 1)})"
+        ):
             st.markdown(f"**Jawaban:** {responses[idx - 1]['answer_text']}")
             rubric_cols = st.columns(4)
             for col, key in zip(rubric_cols, ("isi", "organisasi", "tata_bahasa", "mekanik")):
@@ -2474,6 +2685,7 @@ elif user is not None and user["role"] == "admin" and page in {"dashboard", "ass
     st.session_state["page"] = page
 
 render_topbar()
+tampilkan_loading_awal()
 
 if page == "home":
     render_landing()
