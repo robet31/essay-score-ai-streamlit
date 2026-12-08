@@ -8,6 +8,8 @@ import io
 import os
 import sqlite3
 import secrets
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -628,8 +630,8 @@ st.markdown(
         background: #f7faff;
     }
     .author-avatar {
-        width: 46px;
-        height: 46px;
+        width: 54px;
+        height: 54px;
         margin-top: 2px;
         display: inline-flex;
         align-items: center;
@@ -639,6 +641,9 @@ st.markdown(
         background: var(--navy);
         font-weight: 800;
         letter-spacing: .02em;
+        object-fit: cover;
+        object-position: center 30%;
+        border: 1px solid #dce6f2;
     }
     .author-body { min-inline-size: 0; }
     .author-name {
@@ -1132,18 +1137,52 @@ def _load_model_bundle_cached(model_path: str, inference_path: str, model_mtime_
         raise ValueError("Paket model tidak memuat 10 soal sesuai rancangan aplikasi.")
 
     encoder = aes.buat_encoder(paket, batch_size=16)
-
-    # Panaskan encoder agar model BGE-M3 dan IndoELECTRA sudah termuat di memori
-    # sebelum jawaban pertama dinilai. Dengan begitu klik "Kirim dan nilai" hanya
-    # menjalankan inferensi, bukan lagi mengunduh/memuat bobot model.
-    if os.getenv("AES_WARMUP_MODELS", "1") == "1":
-        try:
-            for nama_model in paket.get("models", []):
-                encoder(nama_model, ["warmup jawaban esai"])
-        except Exception:
-            pass
-
     return paket, encoder, aes
+
+
+# Bobot BGE-M3 dan IndoELECTRA dimuat di latar belakang supaya halaman
+# penilaian langsung terbuka. Pemuatan hanya sekali per proses; tombol kirim
+# cukup menunggu proses ini selesai, bukan memuat ulang dari awal.
+_MODEL_WARMUP_LOCK = threading.Lock()
+_MODEL_WARMUP_SELESAI = threading.Event()
+_MODEL_WARMUP_GAGAL: list[str] = []
+_MODEL_WARMUP_DIMULAI = False
+
+
+def siapkan_model_latar(paket: dict[str, Any], encoder) -> None:
+    """Mulai memuat bobot encoder di latar belakang tanpa menahan halaman."""
+    global _MODEL_WARMUP_DIMULAI
+    if os.getenv("AES_WARMUP_MODELS", "1") == "0":
+        return
+    with _MODEL_WARMUP_LOCK:
+        if _MODEL_WARMUP_DIMULAI:
+            return
+        _MODEL_WARMUP_DIMULAI = True
+    nama_model = list(paket.get("models", []))
+
+    def kerja() -> None:
+        try:
+            for nama in nama_model:
+                encoder(nama, ["warmup jawaban esai"])
+        except Exception as exc:
+            _MODEL_WARMUP_GAGAL.append(f"{type(exc).__name__}: {exc}")
+        finally:
+            _MODEL_WARMUP_SELESAI.set()
+
+    threading.Thread(target=kerja, name="aes-warmup", daemon=True).start()
+
+
+def tunggu_model_siap(status=None) -> None:
+    """Tunggu pemanasan selesai; `status` menerima teks progres berkala."""
+    if os.getenv("AES_WARMUP_MODELS", "1") == "0":
+        return
+    mulai = time.monotonic()
+    while not _MODEL_WARMUP_SELESAI.wait(0.5):
+        if status is not None:
+            status(
+                "Menyiapkan mesin penilaian... "
+                f"({time.monotonic() - mulai:.0f} detik)"
+            )
 
 
 def load_model_bundle(model_path: str, inference_path: str):
@@ -1192,10 +1231,16 @@ def author_card_html() -> str:
     nim_chip = (
         f'<span class="author-chip">NIM {AUTHOR["nim"]}</span>' if AUTHOR["nim"] else ""
     )
+    foto = _asset_data_uri("foto_arraffi.png")
+    avatar = (
+        f'<img class="author-avatar" src="{foto}" alt="Foto {AUTHOR["nama"]}">'
+        if foto
+        else '<div class="author-avatar">AA</div>'
+    )
     # Sengaja satu baris: HTML multi-baris yang menjorok di dalam markdown
     # Streamlit akan dianggap blok kode, bukan elemen HTML.
     return (
-        '<div class="author-card"><div class="author-avatar">AA</div>'
+        f'<div class="author-card">{avatar}'
         f'<div class="author-body"><div class="author-name">{AUTHOR["nama"]}</div>'
         f'<div class="author-meta">{nim_chip}'
         f'<span class="author-chip">{AUTHOR["prodi"]}</span>'
@@ -1777,8 +1822,7 @@ def render_assessment(user: dict[str, Any]) -> None:
             "Untuk menyimpan, mengunduh, atau menilai siswa berikutnya, kamu perlu akun."
         )
 
-    with st.spinner("Memeriksa kesiapan model penelitian..."):
-        paket, encoder, aes, error = load_model_bundle(str(MODEL_PATH), str(INFERENCE_PATH))
+    paket, encoder, aes, error = load_model_bundle(str(MODEL_PATH), str(INFERENCE_PATH))
     if error:
         st.error("Mesin penilaian belum siap.")
         st.write(error)
@@ -1797,7 +1841,11 @@ def render_assessment(user: dict[str, Any]) -> None:
         f'<span class="status-pill"><span class="status-dot"></span> Model aktif · {paket.get("skenario", "S3 Hybrid")}</span>',
         unsafe_allow_html=True,
     )
-    st.caption("Model dimuat saat halaman ini dibuka, sehingga penilaian setelah tombol kirim akan berjalan lebih cepat.")
+    siapkan_model_latar(paket, encoder)
+    st.caption(
+        "Kamu bisa langsung mengisi jawaban. Mesin penilaian disiapkan di latar belakang; "
+        "pemuatan pertama bisa memakan beberapa menit, setelah itu penilaian berjalan cepat."
+    )
 
     total_soal = len(soal)
     draft_answers = st.session_state.setdefault("draft_answers", {})
@@ -1865,6 +1913,7 @@ def render_assessment_review(user: dict[str, Any]) -> None:
     if error:
         st.error(error)
         return
+    siapkan_model_latar(paket, encoder)
 
     soal = paket.get("soal_teks", [])
     draft_answers = st.session_state.get("draft_answers", {})
@@ -1899,9 +1948,12 @@ def render_assessment_review(user: dict[str, Any]) -> None:
         )
 
     if submitted:
+        status = st.status("Menyiapkan mesin penilaian...", expanded=True)
         try:
-            with st.spinner("Menghitung skor 10 jawaban..."):
-                result = aes.total_siswa(paket, answers, encoder)
+            tunggu_model_siap(lambda pesan: status.update(label=pesan))
+            status.update(label="Menghitung skor 10 jawaban...")
+            result = aes.total_siswa(paket, answers, encoder)
+            status.update(label="Penilaian selesai.", state="complete", expanded=False)
 
             response_rows = []
             for idx, item in enumerate(result["per_soal"], start=1):
@@ -1938,6 +1990,7 @@ def render_assessment_review(user: dict[str, Any]) -> None:
             st.session_state["page"] = target_page
             st.rerun()
         except Exception as exc:
+            status.update(label="Penilaian gagal dijalankan.", state="error", expanded=True)
             st.error(f"Penilaian gagal dijalankan: {type(exc).__name__}: {exc}")
             st.caption("Periksa koneksi internet, ketersediaan memori, dan kesesuaian versi pustaka model.")
 
