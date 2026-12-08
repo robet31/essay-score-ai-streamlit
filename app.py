@@ -1392,6 +1392,20 @@ def kartu_rentang_html(nilai: float, margin: float, maksimum: float = 100.0, sat
     )
 
 
+def kolom_rentang_total(frame: pd.DataFrame) -> pd.Series:
+    """Kolom teks rentang total per baris, mis. '88,5–93,9'."""
+    return frame["total_decimal"].apply(
+        lambda nilai: rentang_skor(float(nilai), MARGIN_TOTAL) if pd.notna(nilai) else "—"
+    )
+
+
+def kolom_rentang_butir(frame: pd.DataFrame) -> pd.Series:
+    """Kolom teks rentang per butir (skala 0–10) per baris, mis. '8,4–9,6'."""
+    return frame["score_decimal"].apply(
+        lambda nilai: rentang_skor(float(nilai), MARGIN_BUTIR, 10.0) if pd.notna(nilai) else "—"
+    )
+
+
 def render_penjelasan_rentang() -> None:
     """Penjelasan singkat cara membaca rentang perkiraan skor di halaman hasil."""
     with st.expander("Cara membaca rentang perkiraan skor"):
@@ -2257,7 +2271,17 @@ def render_attempt_result(attempt_id: int, viewer: dict[str, Any]) -> None:
                             help=f"Skor maksimum {RUBRIC_MAX[key]}",
                         )
 
-        csv_data = detail.to_csv(index=False).encode("utf-8-sig")
+        csv_frame = detail.copy()
+        csv_frame.insert(
+            csv_frame.columns.get_loc("score_decimal") + 1,
+            "perkiraan_rentang_skor",
+            kolom_rentang_butir(csv_frame),
+        )
+        csv_data = csv_frame.to_csv(index=False).encode("utf-8-sig")
+        st.caption(
+            f"CSV memuat kolom `perkiraan_rentang_skor`: perkiraan skor ± "
+            f"{format_number(MARGIN_BUTIR, 1)} poin per butir."
+        )
         st.download_button(
             "Unduh rincian hasil (CSV)",
             data=csv_data,
@@ -2374,10 +2398,15 @@ def render_history(user: dict[str, Any]) -> None:
             "model_scenario": "Model",
         }
     )
+    display.insert(
+        display.columns.get_loc("Nilai desimal") + 1,
+        "Perkiraan rentang",
+        kolom_rentang_total(data),
+    )
     st.dataframe(
-        display[["ID", "Waktu", "Nilai / 100", "Nilai desimal", "Jawaban", "Model"]].style.format(
-            {"Nilai desimal": "{:.2f}"}
-        ),
+        display[
+            ["ID", "Waktu", "Nilai / 100", "Nilai desimal", "Perkiraan rentang", "Jawaban", "Model"]
+        ].style.format({"Nilai desimal": "{:.2f}"}),
         use_container_width=True,
         hide_index=True,
     )
@@ -2491,15 +2520,34 @@ def render_admin_results() -> None:
             "model_scenario": "Model",
         }
     )
+    view.insert(
+        view.columns.get_loc("Nilai desimal") + 1,
+        "Perkiraan rentang",
+        kolom_rentang_total(filtered),
+    )
     st.dataframe(
-        view[["ID", "Waktu", "Username", "Nama", "Nilai / 100", "Nilai desimal", "Jawaban", "Model"]].style.format(
-            {"Nilai desimal": "{:.2f}"}
-        ),
+        view[
+            [
+                "ID", "Waktu", "Username", "Nama", "Nilai / 100", "Nilai desimal",
+                "Perkiraan rentang", "Jawaban", "Model",
+            ]
+        ].style.format({"Nilai desimal": "{:.2f}"}),
         use_container_width=True,
         hide_index=True,
     )
 
     csv_frame = admin_export_data()
+    if not csv_frame.empty:
+        csv_frame.insert(
+            csv_frame.columns.get_loc("total_decimal") + 1,
+            "perkiraan_rentang_total",
+            kolom_rentang_total(csv_frame),
+        )
+        csv_frame.insert(
+            csv_frame.columns.get_loc("score_decimal") + 1,
+            "perkiraan_rentang_skor",
+            kolom_rentang_butir(csv_frame),
+        )
     st.download_button(
         "Unduh seluruh data penilaian (CSV)",
         data=csv_frame.to_csv(index=False).encode("utf-8-sig"),
