@@ -2098,9 +2098,10 @@ def render_admin_model() -> None:
         st.caption("Model diambil otomatis dari repository GitHub penelitian. Jika repository privat, isi token baca pada Streamlit Secrets.")
     else:
         st.success(f"Paket aktif: {paket.get('skenario', 'Tidak diketahui')}")
+        alpha_paket = paket.get("alpha")
+        alpha_text = format_number(float(alpha_paket), 4) if alpha_paket is not None else "—"
         st.caption(
-            f"Versi paket {paket.get('versi', '—')} · alpha Ridge "
-            f"{format_number(float(paket.get('alpha', 0)), 4)} · "
+            f"Versi paket {paket.get('versi', '—')} · alpha Ridge {alpha_text} · "
             f"sumber {MODEL_GITHUB_REPO}/{METRIC_RUN}/model_terbaik.pkl"
         )
         st.write("Model embedding:", ", ".join(paket.get("model_names", {}).values()))
