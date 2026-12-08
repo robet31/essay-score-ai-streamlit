@@ -1009,7 +1009,18 @@ def _load_model_bundle_cached(model_path: str, inference_path: str, model_mtime_
     if len(paket.get("soal_teks", [])) != 10:
         raise ValueError("Paket model tidak memuat 10 soal sesuai rancangan aplikasi.")
 
-    encoder = aes.buat_encoder(paket, batch_size=8)
+    encoder = aes.buat_encoder(paket, batch_size=16)
+
+    # Panaskan encoder agar model BGE-M3 dan IndoELECTRA sudah termuat di memori
+    # sebelum jawaban pertama dinilai. Dengan begitu klik "Kirim dan nilai" hanya
+    # menjalankan inferensi, bukan lagi mengunduh/memuat bobot model.
+    if os.getenv("AES_WARMUP_MODELS", "1") == "1":
+        try:
+            for nama_model in paket.get("models", []):
+                encoder(nama_model, ["warmup jawaban esai"])
+        except Exception:
+            pass
+
     return paket, encoder, aes
 
 
@@ -1653,7 +1664,7 @@ def render_assessment(user: dict[str, Any]) -> None:
         f'<span class="status-pill"><span class="status-dot"></span> Model aktif · {paket.get("skenario", "S3 Hybrid")}</span>',
         unsafe_allow_html=True,
     )
-    st.caption("Encoder BGE-M3 dan IndoELECTRA dimuat dari Hugging Face saat inferensi pertama. Proses awal membutuhkan internet dan memori yang memadai.")
+    st.caption("Model dimuat saat halaman ini dibuka, sehingga penilaian setelah tombol kirim akan berjalan lebih cepat.")
 
     total_soal = len(soal)
     draft_answers = st.session_state.setdefault("draft_answers", {})
@@ -1756,7 +1767,7 @@ def render_assessment_review(user: dict[str, Any]) -> None:
 
     if submitted:
         try:
-            with st.spinner("Model sedang memproses sepuluh jawaban. Proses pertama dapat memerlukan waktu lebih lama."):
+            with st.spinner("Menghitung skor 10 jawaban..."):
                 result = aes.total_siswa(paket, answers, encoder)
 
             response_rows = []

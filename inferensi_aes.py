@@ -104,7 +104,7 @@ def buat_encoder(paket, batch_size=16):
             tokenizer, model, device = muatan["indo"]
             vocab = model.get_input_embeddings().num_embeddings          # ukuran kosakata model
             hasil = []
-            with torch.no_grad():
+            with torch.inference_mode():
                 for i in range(0, len(teks), batch_size):
                     enc = tokenizer(teks[i:i + batch_size], padding=True, truncation=True,
                                     max_length=paket["max_len"], return_tensors="pt")

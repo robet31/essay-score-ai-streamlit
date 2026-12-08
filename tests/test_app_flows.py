@@ -13,6 +13,7 @@ APP = str(ROOT / "app.py")
 def app_ready(tmp_path, monkeypatch):
     monkeypatch.setenv("AES_DB_PATH", str(tmp_path / "flow.db"))
     monkeypatch.setenv("AES_MODEL_PATH", str(ROOT / "model_terbaik.pkl"))
+    monkeypatch.setenv("AES_WARMUP_MODELS", "0")
     return APP
 
 
