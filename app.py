@@ -171,11 +171,15 @@ st.markdown(
     [data-testid="stSidebar"], [data-testid="collapsedControl"] {
         display: none !important;
     }
-    [data-testid="stHeader"] {
-        background: rgba(245, 247, 251, 0.88);
-    }
+    /* Sembunyikan bilah alat bawaan Streamlit (Fork, GitHub, Deploy, menu)
+       supaya navigasi aplikasi tampil bersih tanpa lapisan ganda di atasnya. */
+    [data-testid="stHeader"],
+    [data-testid="stToolbar"],
+    [data-testid="stDecoration"],
+    [data-testid="stStatusWidget"],
+    [data-testid="stAppDeployButton"],
     #MainMenu, footer {
-        visibility: hidden;
+        display: none !important;
     }
     .stApp {
         background: var(--canvas);
@@ -183,7 +187,7 @@ st.markdown(
     }
     .block-container {
         max-width: 1180px;
-        padding-top: 1.2rem;
+        padding-top: 2rem;
         padding-bottom: 3rem;
     }
     h1, h2, h3, h4 {
@@ -511,6 +515,56 @@ st.markdown(
         border-color: #d8e1ec;
         color: #8a97a8;
         box-shadow: none;
+    }
+    /* Navigasi atas: tautan tenang, butir aktif berupa pil biru padat.
+       Ditulis setelah aturan tombol umum agar menimpanya. */
+    .st-key-topbar div[data-testid="stHorizontalBlock"] {
+        align-items: center;
+        gap: 0.3rem;
+        flex-wrap: wrap;
+    }
+    .st-key-topbar div.stButton {
+        display: flex;
+        justify-content: center;
+    }
+    /* Tautan selebar isinya dan merapat ke kanan; di layar sempit baris ini
+       turun sendiri tanpa menumpuk satu tautan per baris. */
+    .st-key-topbar div[data-testid="stColumn"] {
+        flex: 0 0 auto !important;
+        width: auto !important;
+        min-width: 0 !important;
+    }
+    .st-key-topbar div[data-testid="stColumn"]:first-child {
+        margin-inline-end: auto;
+    }
+    .st-key-topbar div.stButton > button {
+        min-height: 40px;
+        padding: 0.3rem 0.9rem;
+        border: 1px solid transparent !important;
+        border-radius: 999px;
+        background: transparent !important;
+        color: #35465c !important;
+        font-weight: 650;
+        font-size: 0.92rem;
+        box-shadow: none !important;
+    }
+    .st-key-topbar div.stButton > button:hover {
+        background: #e8f0fa !important;
+        border-color: #dce6f2 !important;
+        color: var(--blue-dark) !important;
+    }
+    .st-key-topbar div.stButton > button[kind="primary"],
+    .st-key-topbar div.stButton > button[data-testid="stBaseButton-primary"] {
+        background: var(--blue) !important;
+        border-color: var(--blue) !important;
+        color: #ffffff !important;
+        box-shadow: 0 4px 12px rgba(49, 95, 159, .18) !important;
+    }
+    .st-key-topbar div.stButton > button[kind="primary"]:hover,
+    .st-key-topbar div.stButton > button[data-testid="stBaseButton-primary"]:hover {
+        background: var(--blue-dark) !important;
+        border-color: var(--blue-dark) !important;
+        color: #ffffff !important;
     }
     [data-testid="stTextInput"] input,
     [data-testid="stTextArea"] textarea,
@@ -1139,6 +1193,12 @@ def current_user() -> dict[str, Any] | None:
 
 
 def render_topbar() -> None:
+    """Bungkus navigasi dalam kontainer berkunci agar gayanya terpisah."""
+    with st.container(key="topbar"):
+        _render_topbar_row()
+
+
+def _render_topbar_row() -> None:
     user = current_user()
     guest = bool(st.session_state.get("guest", False))
     if user is None and guest:
@@ -1183,7 +1243,6 @@ def render_topbar() -> None:
                 label,
                 key=f"nav_{page}",
                 type="primary" if active else "secondary",
-                use_container_width=True,
             ):
                 go(page)
 
