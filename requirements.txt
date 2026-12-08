@@ -1,0 +1,6 @@
+streamlit>=1.41,<2
+numpy>=1.26,<2
+pandas>=2.2,<3
+torch>=2.2,<3
+transformers>=4.45,<5
+sentence-transformers>=3.3,<6

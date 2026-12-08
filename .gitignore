@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.env
+.streamlit/secrets.toml
+aes_app.db
+cache_embedding/
+model_*.pkl

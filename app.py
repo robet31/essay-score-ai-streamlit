@@ -1,0 +1,1991 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import io
+import os
+import sqlite3
+import secrets
+import urllib.error
+import urllib.parse
+import urllib.request
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import streamlit as st
+
+
+# ---------------------------------------------------------------------
+# Konfigurasi aplikasi
+# ---------------------------------------------------------------------
+st.set_page_config(
+    page_title="Ruang Nilai | Automated Essay Scoring",
+    page_icon="✦",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
+
+BASE_DIR = Path(__file__).resolve().parent
+MODEL_PATH = Path(os.getenv("AES_MODEL_PATH", str(BASE_DIR / "model_terbaik.pkl")))
+INFERENCE_PATH = BASE_DIR / "inferensi_aes.py"
+MODEL_GITHUB_REPO = "robet31/Project-Hybrid-AES"
+MODEL_GITHUB_PATH = "hasil-running/Gabungan_S1_S2_S3/2026-12-07_1018/model_terbaik.pkl"
+DB_PATH = Path(os.getenv("AES_DB_PATH", str(BASE_DIR / "aes_app.db")))
+PBKDF2_ITERATIONS = 310_000
+
+
+def _asset_data_uri(nama: str) -> str:
+    """Data URI aset lokal supaya berkas HTML mandiri tanpa folder assets."""
+    path = BASE_DIR / "assets" / nama
+    if not path.exists():
+        return ""
+    return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+
+STATIC_MODEL_RESULTS = {
+    "S1 BGE-M3": {"QWK": 0.7202, "MAE": 0.6202, "RMSE": 0.8689, "Pearson": 0.7390},
+    "S2 IndoELECTRA": {"QWK": 0.7062, "MAE": 0.6304, "RMSE": 0.8851, "Pearson": 0.7274},
+    "S3 Hybrid": {
+        "QWK": 0.7250,
+        "AC2_q": 0.9789,
+        "AC2_l": 0.8969,
+        "MAE": 0.6201,
+        "RMSE": 0.8680,
+        "Pearson": 0.7397,
+    },
+}
+
+RUBRIC_LABELS = {
+    "isi": "Isi",
+    "organisasi": "Organisasi",
+    "tata_bahasa": "Tata bahasa",
+    "mekanik": "Mekanik",
+}
+RUBRIC_MAX = {"isi": 4, "organisasi": 2, "tata_bahasa": 2, "mekanik": 2}
+GUEST_USER = {"id": 0, "role": "guest", "full_name": "Uji coba", "username": "tamu"}
+
+
+# ---------------------------------------------------------------------
+# Gaya visual: navigasi atas, tanpa sidebar Streamlit
+# ---------------------------------------------------------------------
+st.markdown(
+    """
+    <style>
+    :root {
+        --navy: #14243a;
+        --blue: #315f9f;
+        --blue-dark: #234a7d;
+        --muted: #68778b;
+        --line: #e4eaf1;
+        --paper: #ffffff;
+        --canvas: #f5f7fb;
+        --mint: #eaf5f1;
+    }
+
+    [data-testid="stSidebar"], [data-testid="collapsedControl"] {
+        display: none !important;
+    }
+    [data-testid="stHeader"] {
+        background: rgba(245, 247, 251, 0.88);
+    }
+    #MainMenu, footer {
+        visibility: hidden;
+    }
+    .stApp {
+        background: var(--canvas);
+        color: var(--navy);
+    }
+    .block-container {
+        max-width: 1180px;
+        padding-top: 1.2rem;
+        padding-bottom: 3rem;
+    }
+    h1, h2, h3, h4 {
+        color: var(--navy);
+        letter-spacing: -0.025em;
+    }
+    p, li, label {
+        color: #35465c;
+    }
+    .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 42px;
+        color: var(--navy);
+        font-weight: 800;
+        font-size: 1.08rem;
+        letter-spacing: -0.03em;
+    }
+    .brand-mark {
+        width: 34px;
+        height: 34px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 11px;
+        color: white;
+        background: linear-gradient(145deg, #315f9f, #14243a);
+        font-size: 17px;
+        box-shadow: 0 6px 14px rgba(20, 36, 58, .16);
+    }
+    .topline {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 12px;
+        margin-bottom: 24px;
+    }
+    .eyebrow {
+        display: inline-block;
+        padding: 6px 10px;
+        border: 1px solid #dce6f2;
+        border-radius: 999px;
+        background: #f7faff;
+        color: #315f9f;
+        font-size: 0.76rem;
+        font-weight: 700;
+        letter-spacing: .06em;
+        text-transform: uppercase;
+    }
+    .hero {
+        position: relative;
+        overflow: hidden;
+        padding: 54px 52px;
+        border-radius: 26px;
+        color: white;
+        background:
+            radial-gradient(circle at 85% 18%, rgba(107, 153, 207, .36), transparent 28%),
+            linear-gradient(125deg, #14243a 0%, #1e3c61 58%, #315f9f 100%);
+        box-shadow: 0 20px 50px rgba(22, 42, 68, .13);
+    }
+    .hero h1 {
+        color: white;
+        font-size: clamp(2.15rem, 4.4vw, 3.7rem);
+        line-height: 1.08;
+        max-width: 720px;
+        margin: 18px 0 16px 0;
+    }
+    .hero h1 span {
+        color: #b9d7f6;
+    }
+    .hero p {
+        color: rgba(255,255,255,.82);
+        font-size: 1.05rem;
+        line-height: 1.75;
+        max-width: 650px;
+        margin-bottom: 0;
+    }
+    .hero .eyebrow {
+        background: rgba(255,255,255,.10);
+        color: #e7f1fc;
+        border-color: rgba(255,255,255,.22);
+    }
+    .section-kicker {
+        color: #315f9f;
+        text-transform: uppercase;
+        font-size: .76rem;
+        letter-spacing: .09em;
+        font-weight: 800;
+        margin-bottom: 5px;
+    }
+    .subtle {
+        color: var(--muted);
+        font-size: .92rem;
+        line-height: 1.65;
+    }
+    .surface {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 20px 22px;
+        box-shadow: 0 6px 22px rgba(24, 43, 67, .035);
+    }
+    .surface h3 {
+        margin-top: 0;
+    }
+    .stat-card {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 18px 20px;
+        min-height: 112px;
+    }
+    .stat-label {
+        color: #748196;
+        font-size: .82rem;
+        font-weight: 600;
+        margin-bottom: 8px;
+    }
+    .stat-value {
+        color: var(--navy);
+        font-size: 1.8rem;
+        line-height: 1.1;
+        font-weight: 800;
+        letter-spacing: -.04em;
+    }
+    .stat-note {
+        color: #8290a2;
+        font-size: .76rem;
+        margin-top: 7px;
+    }
+    .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 10px;
+        border-radius: 999px;
+        background: #edf3fb;
+        color: #315f9f;
+        font-size: .78rem;
+        font-weight: 700;
+    }
+    .status-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #3e8b73;
+        display: inline-block;
+    }
+    .step-number {
+        width: 30px;
+        height: 30px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: #edf3fb;
+        color: #315f9f;
+        font-weight: 800;
+        margin-bottom: 10px;
+    }
+    .intro-panel {
+        margin-top: 18px;
+        padding: 14px;
+        border: 1px solid #cfe3f7;
+        border-radius: 26px;
+        background: linear-gradient(135deg, #e8f4ff 0%, #dceeff 100%);
+    }
+    .intro-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+        gap: 14px;
+        align-items: stretch;
+    }
+    .intro-card {
+        container: intro / inline-size;
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+        gap: 14px;
+        min-inline-size: 0;
+        padding: 26px 28px;
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        box-shadow: 0 8px 24px rgba(20, 36, 58, .06);
+    }
+    .brand-lockup {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 14px 18px;
+        padding-block-end: 14px;
+        border-bottom: 1px solid var(--line);
+    }
+    .brand-lockup img {
+        display: block;
+        max-block-size: 44px;
+        inline-size: auto;
+    }
+    .si-badge {
+        display: inline-flex;
+        align-items: center;
+        min-block-size: 44px;
+        padding: 8px 16px;
+        border: 1px solid #c8dcf3;
+        border-radius: 12px;
+        background: #f5f9ff;
+        color: var(--blue-dark);
+        font-size: .92rem;
+        font-weight: 800;
+        line-height: 1.2;
+        letter-spacing: -.02em;
+    }
+    .intro-kicker {
+        color: var(--blue);
+        font-size: .76rem;
+        font-weight: 800;
+        letter-spacing: .08em;
+        text-transform: uppercase;
+        margin-bottom: 8px;
+    }
+    .intro-card h2 {
+        margin: 0 0 12px;
+        font-size: clamp(1.6rem, 5cqi, 2.35rem);
+        line-height: 1.12;
+    }
+    .intro-copy {
+        margin: 0;
+        color: #35465c;
+        font-size: .96rem;
+        line-height: 1.7;
+    }
+    .intro-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .intro-tags li {
+        padding: 7px 12px;
+        border: 1px solid #dce6f2;
+        border-radius: 999px;
+        background: #f7faff;
+        color: #42536a;
+        font-size: .8rem;
+        font-weight: 650;
+    }
+    .mini-stats {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+        gap: 10px;
+    }
+    .mini-stat {
+        min-inline-size: 0;
+        padding: 14px 16px;
+        border: 1px solid #e3ecf7;
+        border-radius: 14px;
+        background: #f7faff;
+    }
+    .mini-stat span {
+        display: block;
+        color: #748196;
+        font-size: .8rem;
+        font-weight: 650;
+        margin-bottom: 7px;
+    }
+    .mini-stat strong {
+        display: block;
+        color: var(--navy);
+        font-size: 1.25rem;
+        line-height: 1.2;
+        letter-spacing: -.03em;
+    }
+    .footer-note {
+        border-top: 1px solid var(--line);
+        margin-top: 44px;
+        padding-top: 18px;
+        color: #8390a2;
+        font-size: .78rem;
+    }
+    div.stButton > button, div.stFormSubmitButton > button {
+        border-radius: 11px;
+        min-height: 42px;
+        font-weight: 650;
+        border: 1px solid #d8e1ec;
+        transition: all .15s ease;
+    }
+    div.stButton > button[kind="primary"],
+    div.stFormSubmitButton > button[kind="primary"] {
+        background: #315f9f;
+        border-color: #315f9f;
+        color: white;
+    }
+    div.stButton > button:hover,
+    div.stFormSubmitButton > button:hover {
+        border-color: #315f9f;
+        color: #234a7d;
+    }
+    div.stButton > button[kind="primary"]:hover,
+    div.stFormSubmitButton > button[kind="primary"]:hover {
+        background: #234a7d;
+        color: white;
+    }
+    [data-testid="stTextInput"] input,
+    [data-testid="stTextArea"] textarea,
+    [data-testid="stSelectbox"] div[data-baseweb="select"] {
+        border-radius: 10px;
+    }
+    [data-testid="stMetric"] {
+        background: white;
+        border: 1px solid var(--line);
+        padding: 14px 16px;
+        border-radius: 14px;
+    }
+    [data-testid="stExpander"] {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 13px;
+    }
+    [data-testid="stDataFrame"] {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+    }
+    .small-label {
+        color: #7b8797;
+        font-size: .78rem;
+        font-weight: 650;
+        text-transform: uppercase;
+        letter-spacing: .06em;
+    }
+    @media (max-width: 700px) {
+        .hero { padding: 34px 24px; border-radius: 19px; }
+        .block-container { padding-left: 1rem; padding-right: 1rem; }
+        .hero h1 { font-size: 2.15rem; }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+# ---------------------------------------------------------------------
+# Database dan autentikasi
+# ---------------------------------------------------------------------
+@contextmanager
+def db_connection():
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=20, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def now_text() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def password_digest(password: str, salt: bytes | None = None) -> str:
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS
+    )
+    return f"{salt.hex()}:{digest.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        salt_hex, digest_hex = stored.split(":", 1)
+        candidate = password_digest(password, bytes.fromhex(salt_hex)).split(":", 1)[1]
+        return hmac.compare_digest(candidate, digest_hex)
+    except (ValueError, TypeError):
+        return False
+
+
+def setting_value(section: str, key: str, env_key: str) -> str | None:
+    secrets_files = (BASE_DIR / ".streamlit" / "secrets.toml", Path.home() / ".streamlit" / "secrets.toml")
+    if any(path.exists() for path in secrets_files):
+        try:
+            value = st.secrets.get(section, {}).get(key)
+            if value:
+                return str(value)
+        except Exception:
+            pass
+    value = os.getenv(env_key)
+    return str(value) if value else None
+
+
+def init_database() -> None:
+    with db_connection() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                full_name TEXT NOT NULL,
+                email TEXT,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'user',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS attempts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                total_decimal REAL NOT NULL,
+                total_rounded INTEGER NOT NULL,
+                answer_count INTEGER NOT NULL,
+                model_scenario TEXT,
+                model_qwk REAL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(user_id) REFERENCES users(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS responses (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                attempt_id INTEGER NOT NULL,
+                question_no INTEGER NOT NULL,
+                question_text TEXT NOT NULL,
+                answer_text TEXT NOT NULL,
+                score_decimal REAL NOT NULL,
+                score_rounded INTEGER NOT NULL,
+                isi REAL,
+                organisasi REAL,
+                tata_bahasa REAL,
+                mekanik REAL,
+                FOREIGN KEY(attempt_id) REFERENCES attempts(id) ON DELETE CASCADE,
+                UNIQUE(attempt_id, question_no)
+            );
+            """
+        )
+
+    # Admin pertama dibuat melalui Streamlit Secrets atau environment variable.
+    admin_username = setting_value("auth", "admin_username", "AES_ADMIN_USERNAME")
+    admin_password = setting_value("auth", "admin_password", "AES_ADMIN_PASSWORD")
+    admin_name = setting_value("auth", "admin_name", "AES_ADMIN_NAME") or "Administrator"
+
+    if admin_username and admin_password:
+        with db_connection() as conn:
+            existing = conn.execute(
+                "SELECT id, role FROM users WHERE username = ?",
+                (admin_username.strip().lower(),),
+            ).fetchone()
+            if existing is None:
+                conn.execute(
+                    """
+                    INSERT INTO users
+                    (username, full_name, email, password_hash, role, is_active, created_at)
+                    VALUES (?, ?, ?, ?, 'admin', 1, ?)
+                    """,
+                    (
+                        admin_username.strip().lower(),
+                        admin_name,
+                        "",
+                        password_digest(admin_password),
+                        now_text(),
+                    ),
+                )
+
+
+def create_user(username: str, full_name: str, email: str, password: str) -> tuple[bool, str]:
+    username = username.strip().lower()
+    full_name = full_name.strip()
+    email = email.strip()
+
+    if not re_full_username(username):
+        return False, "Username hanya boleh berisi huruf kecil, angka, titik, garis bawah, atau tanda hubung."
+    if len(full_name) < 2:
+        return False, "Nama lengkap perlu diisi."
+    if len(password) < 8:
+        return False, "Kata sandi minimal 8 karakter."
+
+    try:
+        with db_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO users
+                (username, full_name, email, password_hash, role, is_active, created_at)
+                VALUES (?, ?, ?, ?, 'user', 1, ?)
+                """,
+                (username, full_name, email, password_digest(password), now_text()),
+            )
+        return True, "Akun berhasil dibuat. Silakan masuk."
+    except sqlite3.IntegrityError:
+        return False, "Username sudah digunakan."
+
+
+def re_full_username(value: str) -> bool:
+    import re
+    return bool(re.fullmatch(r"[a-z0-9._-]{3,30}", value))
+
+
+def authenticate(username: str, password: str) -> dict[str, Any] | None:
+    with db_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE username = ?",
+            (username.strip().lower(),),
+        ).fetchone()
+
+    if row is None or not row["is_active"]:
+        return None
+    if not verify_password(password, row["password_hash"]):
+        return None
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "full_name": row["full_name"],
+        "email": row["email"],
+        "role": row["role"],
+    }
+
+
+def update_profile(user_id: int, full_name: str, email: str) -> None:
+    with db_connection() as conn:
+        conn.execute(
+            "UPDATE users SET full_name = ?, email = ? WHERE id = ?",
+            (full_name.strip(), email.strip(), user_id),
+        )
+
+
+def list_users() -> pd.DataFrame:
+    with db_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, username, full_name, email, role, is_active, created_at
+            FROM users ORDER BY created_at DESC
+            """
+        ).fetchall()
+    return pd.DataFrame([dict(r) for r in rows])
+
+
+def set_user_active(user_id: int, active: bool) -> None:
+    with db_connection() as conn:
+        conn.execute(
+            "UPDATE users SET is_active = ? WHERE id = ? AND role != 'admin'",
+            (1 if active else 0, user_id),
+        )
+
+
+def save_attempt(
+    user_id: int,
+    result: dict[str, Any],
+    responses: list[dict[str, Any]],
+    model_scenario: str,
+    model_qwk: float | None,
+) -> int:
+    with db_connection() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO attempts
+            (user_id, total_decimal, total_rounded, answer_count, model_scenario, model_qwk, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                float(result["total_desimal"]),
+                int(result["total_bulat"]),
+                len(responses),
+                model_scenario,
+                model_qwk,
+                now_text(),
+            ),
+        )
+        attempt_id = int(cur.lastrowid)
+
+        for question_no, item in enumerate(responses, start=1):
+            conn.execute(
+                """
+                INSERT INTO responses
+                (attempt_id, question_no, question_text, answer_text, score_decimal,
+                 score_rounded, isi, organisasi, tata_bahasa, mekanik)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    attempt_id,
+                    question_no,
+                    item["question_text"],
+                    item["answer_text"],
+                    float(item["score"]),
+                    int(item["score_bulat"]),
+                    float(item.get("isi", 0)),
+                    float(item.get("organisasi", 0)),
+                    float(item.get("tata_bahasa", 0)),
+                    float(item.get("mekanik", 0)),
+                ),
+            )
+    return attempt_id
+
+
+def user_attempts(user_id: int) -> pd.DataFrame:
+    with db_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, total_decimal, total_rounded, answer_count, model_scenario, created_at
+            FROM attempts WHERE user_id = ? ORDER BY id DESC
+            """,
+            (user_id,),
+        ).fetchall()
+    return pd.DataFrame([dict(r) for r in rows])
+
+
+def all_attempts() -> pd.DataFrame:
+    with db_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT a.id, a.created_at, u.username, u.full_name,
+                   a.total_decimal, a.total_rounded, a.answer_count,
+                   a.model_scenario, a.model_qwk
+            FROM attempts a
+            JOIN users u ON u.id = a.user_id
+            ORDER BY a.id DESC
+            """
+        ).fetchall()
+    return pd.DataFrame([dict(r) for r in rows])
+
+
+def attempt_record(attempt_id: int) -> dict[str, Any] | None:
+    with db_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT a.*, u.username, u.full_name
+            FROM attempts a JOIN users u ON u.id = a.user_id
+            WHERE a.id = ?
+            """,
+            (attempt_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def attempt_responses(attempt_id: int) -> pd.DataFrame:
+    with db_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT question_no, question_text, answer_text, score_decimal,
+                   score_rounded, isi, organisasi, tata_bahasa, mekanik
+            FROM responses WHERE attempt_id = ? ORDER BY question_no
+            """,
+            (attempt_id,),
+        ).fetchall()
+    return pd.DataFrame([dict(r) for r in rows])
+
+
+def admin_export_data() -> pd.DataFrame:
+    with db_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT a.id AS attempt_id, a.created_at, u.username, u.full_name,
+                   a.model_scenario, a.total_decimal, a.total_rounded,
+                   r.question_no, r.question_text, r.answer_text,
+                   r.score_decimal, r.score_rounded, r.isi, r.organisasi,
+                   r.tata_bahasa, r.mekanik
+            FROM attempts a
+            JOIN users u ON u.id = a.user_id
+            JOIN responses r ON r.attempt_id = a.id
+            ORDER BY a.id DESC, r.question_no
+            """
+        ).fetchall()
+    return pd.DataFrame([dict(r) for r in rows])
+
+
+# ---------------------------------------------------------------------
+# Memuat paket model. Encoder bersifat lazy: bobot Hugging Face baru
+# diunduh ketika jawaban pertama kali dinilai.
+# ---------------------------------------------------------------------
+def download_model_from_github(model_file: Path) -> str | None:
+    """Ambil paket model penelitian dari folder hasil notebook yang tercatat di log ekspor."""
+    if model_file.exists() and model_file.stat().st_size > 0:
+        return None
+
+    api_path = urllib.parse.quote(MODEL_GITHUB_PATH, safe="/")
+    url = f"https://api.github.com/repos/{MODEL_GITHUB_REPO}/contents/{api_path}?ref=main"
+    headers = {
+        "Accept": "application/vnd.github.raw+json",
+        "User-Agent": "RuangNilai-AES-Streamlit",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    token = setting_value("github", "token", "GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    request = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=90) as response:
+            payload = response.read()
+        if not payload:
+            return "GitHub mengembalikan file kosong untuk model_terbaik.pkl."
+        # GitHub dapat mengirim bytes mentah atau objek JSON berisi base64.
+        if payload[:1] == b"{":
+            try:
+                body = json.loads(payload.decode("utf-8"))
+                payload = base64.b64decode(body.get("content", ""), validate=False)
+            except Exception:
+                return "Respons GitHub tidak berisi konten model yang dapat dibaca."
+        # Pickle protocol modern diawali byte 0x80. Pemeriksaan ini mencegah
+        # halaman HTML/JSON error tersimpan sebagai file model.
+        if len(payload) < 1024 or payload[:1] != b"\x80":
+            return "Respons GitHub bukan berkas pickle yang valid. Periksa path dan akses repository."
+        model_file.parent.mkdir(parents=True, exist_ok=True)
+        temp_file = model_file.with_name(model_file.name + ".download")
+        temp_file.write_bytes(payload)
+        temp_file.replace(model_file)
+        return None
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403, 404):
+            return (
+                f"GitHub menolak akses (HTTP {exc.code}). Jika repository bersifat privat, "
+                "tambahkan token dengan izin membaca repository pada Streamlit Secrets bagian [github] token. "
+                "Jika repository publik, pastikan file masih berada di folder hasil-running yang tercatat."
+            )
+        return f"Gagal mengambil model dari GitHub (HTTP {exc.code})."
+    except Exception as exc:
+        return f"Tidak dapat menghubungi GitHub: {type(exc).__name__}: {exc}"
+
+
+@st.cache_resource(show_spinner=False)
+def _load_model_bundle_cached(model_path: str, inference_path: str, model_mtime_ns: int, model_size: int):
+    model_file = Path(model_path)
+    inference_file = Path(inference_path)
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("inferensi_aes_runtime", inference_file)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Modul inferensi tidak dapat dibaca.")
+    aes = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(aes)
+
+    paket = aes.muat_paket(str(model_file))
+    required = {
+        "models", "model_names", "max_len", "y_cols", "rubrik_maks",
+        "nama_fitur_numerik", "scaler_mean", "scaler_scale", "fw",
+        "coef", "intercept", "cutpoints", "kunci_teks", "soal_teks",
+    }
+    missing = required.difference(paket.keys())
+    if missing:
+        raise ValueError(f"Struktur paket model tidak lengkap: {', '.join(sorted(missing))}")
+    if paket.get("skenario") != "S3 Hybrid":
+        raise ValueError(f"Model yang ditemukan bukan S3 Hybrid, melainkan {paket.get('skenario', 'tidak diketahui')}.")
+    if len(paket.get("soal_teks", [])) != 10:
+        raise ValueError("Paket model tidak memuat 10 soal sesuai rancangan aplikasi.")
+
+    encoder = aes.buat_encoder(paket, batch_size=8)
+    return paket, encoder, aes
+
+
+def load_model_bundle(model_path: str, inference_path: str):
+    model_file = Path(model_path)
+    inference_file = Path(inference_path)
+
+    if not inference_file.exists():
+        return None, None, None, f"File inferensi tidak ditemukan: {inference_file.name}"
+
+    if not model_file.exists():
+        download_error = download_model_from_github(model_file)
+        if download_error:
+            return None, None, None, download_error
+
+    try:
+        stat = model_file.stat()
+        paket, encoder, aes = _load_model_bundle_cached(
+            str(model_file), str(inference_file), stat.st_mtime_ns, stat.st_size
+        )
+        return paket, encoder, aes, None
+    except Exception as exc:
+        return None, None, None, f"{type(exc).__name__}: {exc}"
+
+
+def model_qwk(paket: dict[str, Any] | None) -> float | None:
+    if not paket:
+        return None
+    value = paket.get("evaluasi_cv", {}).get("QWK")
+    try:
+        return float(value) if value is not None else 0.7250
+    except (TypeError, ValueError):
+        return 0.7250
+
+
+# ---------------------------------------------------------------------
+# Komponen tampilan
+# ---------------------------------------------------------------------
+def go(page: str) -> None:
+    st.session_state["page"] = page
+    st.rerun()
+
+
+def current_user() -> dict[str, Any] | None:
+    return st.session_state.get("user")
+
+
+def render_topbar() -> None:
+    user = current_user()
+    guest = bool(st.session_state.get("guest", False))
+    if user is None and guest:
+        nav_items = [
+            ("Tentang", "about"),
+            ("Uji coba", "assessment"),
+            ("Masuk", "login"),
+            ("Daftar", "register"),
+        ]
+    elif user is None:
+        nav_items = [
+            ("Tentang", "about"),
+            ("Masuk", "login"),
+            ("Daftar", "register"),
+        ]
+    elif user["role"] == "admin":
+        nav_items = [
+            ("Dashboard", "admin_dashboard"),
+            ("Hasil", "admin_results"),
+            ("Pengguna", "admin_users"),
+            ("Model", "admin_model"),
+        ]
+    else:
+        nav_items = [
+            ("Dashboard", "dashboard"),
+            ("Penilaian", "assessment"),
+            ("Riwayat", "history"),
+            ("Profil", "profile"),
+        ]
+
+    cols = st.columns([2.3] + [1] * len(nav_items) + ([1.25] if user or guest else []))
+    with cols[0]:
+        st.markdown(
+            '<div class="brand"><span class="brand-mark">R</span><span>Ruang Nilai</span></div>',
+            unsafe_allow_html=True,
+        )
+
+    for idx, (label, page) in enumerate(nav_items, start=1):
+        with cols[idx]:
+            active = st.session_state.get("page", "home") == page
+            if st.button(
+                label,
+                key=f"nav_{page}",
+                type="primary" if active else "secondary",
+                use_container_width=True,
+            ):
+                go(page)
+
+    if user:
+        with cols[-1]:
+            if st.button("Keluar", key="nav_logout", use_container_width=True):
+                st.session_state.pop("user", None)
+                st.session_state.pop("last_attempt_id", None)
+                go("home")
+    elif guest:
+        with cols[-1]:
+            if st.button("Keluar uji coba", key="nav_guest_exit", use_container_width=True):
+                st.session_state.pop("guest", None)
+                st.session_state.pop("trial_result", None)
+                for idx in range(1, 11):
+                    st.session_state.pop(f"answer_{idx}", None)
+                st.session_state.pop("assessment_question", None)
+                go("home")
+
+    st.markdown('<div class="topline"></div>', unsafe_allow_html=True)
+
+
+def render_footer() -> None:
+    st.markdown(
+        """
+        <div class="footer-note">
+            RUANG NILAI · PROTOTIPE PENELITIAN AUTOMATED ESSAY SCORING
+            <br/>Hasil sistem merupakan estimasi model dan perlu ditinjau oleh pendidik sebelum digunakan sebagai keputusan akhir.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def stat_card(label: str, value: str, note: str = "") -> None:
+    st.markdown(
+        f"""
+        <div class="stat-card">
+            <div class="stat-label">{label}</div>
+            <div class="stat-value">{value}</div>
+            <div class="stat-note">{note}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_landing() -> None:
+    st.markdown(
+        """
+        <section class="hero">
+            <span class="eyebrow">Platform penelitian · Bahasa Indonesia</span>
+            <h1>Penilaian esai yang lebih <span>terstruktur.</span></h1>
+            <p>
+                Ruang Nilai mengimplementasikan penelitian Automated Essay Scoring
+                untuk membantu menganalisis jawaban esai Bahasa Indonesia melalui
+                model representasi teks dan regresi.
+            </p>
+        </section>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    logo_utm = _asset_data_uri("logo_utm.png")
+    logo_ft = _asset_data_uri("logo_fakultas_teknik.png")
+    st.markdown(
+        f"""
+        <section class="intro-panel">
+            <div class="intro-grid">
+                <article class="intro-card">
+                    <div class="brand-lockup">
+                        <img src="{logo_utm}" alt="Logo Universitas Trunojoyo Madura">
+                        <img src="{logo_ft}" alt="Logo Fakultas Teknik Universitas Trunojoyo Madura">
+                        <span class="si-badge"><strong>Sistem Informasi</strong><small>Universitas Trunojoyo Madura</small></span>
+                    </div>
+                    <div>
+                        <div class="intro-kicker">Tugas Akhir S1 Sistem Informasi · 2026</div>
+                        <h2>Ruang Nilai: Penilaian Esai Otomatis Bahasa Indonesia</h2>
+                        <p class="intro-copy">
+                            Dikembangkan oleh <strong>Arraffi Abqori Nur Azizi</strong> sebagai Tugas Akhir S1
+                            Sistem Informasi. Aplikasi ini membantu penilaian jawaban esai siswa secara
+                            otomatis dengan mempertahankan ejaan, tanda baca, dan susunan kalimat asli.
+                        </p>
+                    </div>
+                    <ul class="intro-tags">
+                        <li>Metode: BGE-M3 + IndoELECTRA</li>
+                        <li>Model: S3 Hybrid + Ridge</li>
+                        <li>Output: Skor esai 0–10</li>
+                    </ul>
+                </article>
+                <article class="intro-card">
+                    <div>
+                        <div class="intro-kicker">Ringkasan Metode</div>
+                        <h2>Dari teks menjadi skor yang terukur</h2>
+                    </div>
+                    <p class="intro-copy">
+                        Kombinasi dua representasi teks, <strong>BGE-M3</strong> dan
+                        <strong>IndoELECTRA</strong>, diekstraksi per jawaban lalu digabungkan dengan
+                        fitur bentuk, kemiripan kunci jawaban, dan identitas soal. Model Ridge
+                        Regression memprediksi empat dimensi rubrik sekaligus skor holistik.
+                    </p>
+                    <div class="mini-stats">
+                        <div class="mini-stat"><span>Jawaban</span><strong>2.590</strong></div>
+                        <div class="mini-stat"><span>Soal</span><strong>10 butir</strong></div>
+                        <div class="mini-stat"><span>QWK tuned</span><strong>0,7250</strong></div>
+                        <div class="mini-stat"><span>Rubrik</span><strong>4 aspek</strong></div>
+                    </div>
+                </article>
+            </div>
+        </section>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    st.write("")
+    trial_col, left, right = st.columns([1.1, 1.1, 1.1], gap="large")
+    with trial_col:
+        if st.button("Coba uji coba tanpa akun", type="primary", use_container_width=True):
+            st.session_state["guest"] = True
+            st.session_state.pop("trial_result", None)
+            go("assessment")
+        st.caption("Uji coba langsung, tanpa menyimpan hasil ke database.")
+    with left:
+        if st.button("Mulai menggunakan aplikasi", use_container_width=True):
+            go("login")
+    with right:
+        if st.button("Pelajari penelitian", use_container_width=True):
+            go("about")
+
+    st.write("")
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
+        stat_card("Jawaban penelitian", "2.590", "259 peserta × 10 soal")
+    with c2:
+        stat_card("Model terpilih", "S3 Hybrid", "BGE-M3 + IndoELECTRA")
+    with c3:
+        stat_card("QWK tuned", "0,7250", "Validasi silang 5-fold")
+    with c4:
+        stat_card("Dimensi rubrik", "4", "Isi, organisasi, bahasa, mekanik")
+
+    st.write("")
+    st.markdown('<div class="section-kicker">Alur penggunaan</div>', unsafe_allow_html=True)
+    st.subheader("Dari jawaban hingga hasil penilaian")
+    a, b, c = st.columns(3, gap="medium")
+    with a:
+        st.markdown(
+            """
+            <div class="surface">
+                <div class="step-number">01</div>
+                <h3>Masuk ke aplikasi</h3>
+                <p class="subtle">Pengguna masuk dengan akun masing-masing. Admin memiliki akses untuk memantau seluruh hasil.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with b:
+        st.markdown(
+            """
+            <div class="surface">
+                <div class="step-number">02</div>
+                <h3>Kerjakan 10 soal</h3>
+                <p class="subtle">Pengguna membaca soal dan mengirimkan jawaban esai pada setiap nomor.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with c:
+        st.markdown(
+            """
+            <div class="surface">
+                <div class="step-number">03</div>
+                <h3>Tinjau hasil</h3>
+                <p class="subtle">Sistem menampilkan skor per soal, empat dimensi rubrik, dan nilai total.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    st.write("")
+    st.markdown('<div class="section-kicker">Dasar model</div>', unsafe_allow_html=True)
+    st.subheader("Model dipilih dari hasil eksperimen, bukan dari tampilan aplikasi")
+    st.markdown(
+        """
+        <div class="surface">
+            <p>
+                Model S3 Hybrid memperoleh QWK 0,7250 pada evaluasi tuned.
+                Nilai tersebut merupakan yang tertinggi di antara tiga skenario yang diuji.
+                Uji bootstrap menunjukkan S3 berbeda dari S2, tetapi belum menunjukkan
+                perbedaan yang meyakinkan terhadap S1 BGE-M3.
+            </p>
+            <p class="subtle">
+                Karena itu, S3 digunakan sebagai paket model utama sesuai aturan pemilihan
+                pada notebook. Klaim keunggulannya tetap dibatasi oleh hasil uji statistik.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if not MODEL_PATH.exists():
+        st.info(
+            "Paket S3 Hybrid akan diambil otomatis dari folder hasil eksperimen GitHub saat "
+            "admin membuka informasi model atau pengguna memulai penilaian."
+        )
+
+
+def render_about() -> None:
+    st.markdown('<div class="section-kicker">Tentang penelitian</div>', unsafe_allow_html=True)
+    st.title("Automated Essay Scoring Bahasa Indonesia")
+    st.markdown(
+        """
+        Penelitian ini mengembangkan pendekatan penilaian esai otomatis dengan
+        membandingkan tiga skenario representasi teks: BGE-M3, IndoELECTRA, dan
+        gabungan keduanya. Model menggunakan Ridge Regression untuk memprediksi
+        empat dimensi rubrik sekaligus skor esai.
+        """
+    )
+
+    st.markdown("### Rancangan model")
+    left, right = st.columns([1, 1], gap="large")
+    with left:
+        st.markdown(
+            """
+            <div class="surface">
+                <h3>Masukan model</h3>
+                <ul>
+                    <li>Teks jawaban peserta.</li>
+                    <li>Embedding jawaban dari BGE-M3 dan IndoELECTRA.</li>
+                    <li>Fitur bentuk tulisan.</li>
+                    <li>Kecocokan kata dengan kunci jawaban.</li>
+                    <li>Identitas nomor soal dan kemiripan jawaban–kunci.</li>
+                </ul>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with right:
+        st.markdown(
+            """
+            <div class="surface">
+                <h3>Keluaran model</h3>
+                <ul>
+                    <li>Skor Isi (0–4).</li>
+                    <li>Skor Organisasi (0–2).</li>
+                    <li>Skor Tata Bahasa (0–2).</li>
+                    <li>Skor Mekanik (0–2).</li>
+                    <li>Skor esai (0–10) dan total 10 soal (0–100).</li>
+                </ul>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    st.write("")
+    st.markdown("### Perbandingan hasil validasi silang")
+    comparison = pd.DataFrame(
+        [
+            {"Skenario": "S1 BGE-M3", "QWK": 0.7202, "MAE": 0.6202, "RMSE": 0.8689},
+            {"Skenario": "S2 IndoELECTRA", "QWK": 0.7062, "MAE": 0.6304, "RMSE": 0.8851},
+            {"Skenario": "S3 Hybrid", "QWK": 0.7250, "MAE": 0.6201, "RMSE": 0.8680},
+        ]
+    )
+    st.dataframe(
+        comparison.style.format({"QWK": "{:.4f}", "MAE": "{:.4f}", "RMSE": "{:.4f}"}),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    st.markdown("### Batas interpretasi")
+    st.info(
+        "QWK menjadi metrik utama. Gwet AC2 dilaporkan sebagai metrik pendamping karena "
+        "nilai AC2 pada data dengan distribusi skor yang timpang juga tinggi pada baseline naif. "
+        "Hasil aplikasi adalah estimasi model, bukan pengganti penilaian dan pertimbangan guru."
+    )
+    st.markdown(
+        """
+        **Keterbatasan yang perlu diperhatikan**
+        - Distribusi skor penelitian didominasi nilai 9–10.
+        - QWK pada dimensi Isi dan Organisasi lebih rendah daripada QWK skor total.
+        - Evaluasi menggunakan satu seed dan belum membuktikan generalisasi ke soal atau sekolah baru.
+        - Pengujian kalimat negasi menunjukkan model masih memiliki keterbatasan dalam menangkap perubahan makna.
+        """
+    )
+
+
+def render_login() -> None:
+    st.markdown('<div class="section-kicker">Akses aplikasi</div>', unsafe_allow_html=True)
+    st.title("Masuk ke Ruang Nilai")
+    st.markdown('<p class="subtle">Gunakan akun yang telah terdaftar untuk melanjutkan.</p>', unsafe_allow_html=True)
+    flash_message = st.session_state.pop("flash_message", None)
+    if flash_message:
+        st.success(flash_message)
+
+    with st.form("login_form", clear_on_submit=False):
+        username = st.text_input("Username", placeholder="Masukkan username")
+        password = st.text_input("Kata sandi", type="password", placeholder="Masukkan kata sandi")
+        submitted = st.form_submit_button("Masuk", type="primary", use_container_width=True)
+
+    if submitted:
+        user = authenticate(username, password)
+        if user:
+            st.session_state["user"] = user
+            st.session_state["page"] = "admin_dashboard" if user["role"] == "admin" else "dashboard"
+            st.rerun()
+        else:
+            st.error("Username atau kata sandi tidak sesuai, atau akun sedang tidak aktif.")
+
+    st.write("")
+    c1, c2 = st.columns([1, 2])
+    with c1:
+        if st.button("Buat akun pengguna", use_container_width=True):
+            go("register")
+    with c2:
+        st.caption("Akun admin dibuat otomatis dari .streamlit/secrets.toml. Kata sandi bawaan bisa diganti dari berkas tersebut.")
+
+
+def render_register() -> None:
+    st.markdown('<div class="section-kicker">Pendaftaran</div>', unsafe_allow_html=True)
+    st.title("Buat akun pengguna")
+    st.markdown('<p class="subtle">Pendaftaran mandiri hanya memberikan hak akses sebagai pengguna.</p>', unsafe_allow_html=True)
+
+    with st.form("register_form", clear_on_submit=True):
+        full_name = st.text_input("Nama lengkap")
+        username = st.text_input("Username", help="3–30 karakter: huruf kecil, angka, titik, garis bawah, atau tanda hubung.")
+        email = st.text_input("Email (opsional)")
+        password = st.text_input("Kata sandi", type="password")
+        confirm = st.text_input("Ulangi kata sandi", type="password")
+        submitted = st.form_submit_button("Daftar", type="primary", use_container_width=True)
+
+    if submitted:
+        if password != confirm:
+            st.error("Konfirmasi kata sandi belum sama.")
+        else:
+            ok, message = create_user(username, full_name, email, password)
+            if ok:
+                st.session_state["flash_message"] = message
+                go("login")
+            else:
+                st.error(message)
+
+    if st.button("Kembali ke masuk"):
+        go("login")
+
+
+def render_user_dashboard(user: dict[str, Any]) -> None:
+    st.markdown('<div class="section-kicker">Ruang pengguna</div>', unsafe_allow_html=True)
+    st.title(f"Selamat datang, {user['full_name']}")
+    st.markdown(
+        '<p class="subtle">Kelola pengerjaan esai dan tinjau hasil penilaian yang tersimpan pada akun ini.</p>',
+        unsafe_allow_html=True,
+    )
+
+    data = user_attempts(user["id"])
+    total_attempts = len(data)
+    avg_score = float(data["total_rounded"].mean()) if total_attempts else 0.0
+    best_score = int(data["total_rounded"].max()) if total_attempts else 0
+
+    a, b, c = st.columns(3)
+    with a:
+        stat_card("Jumlah pengerjaan", str(total_attempts), "Tersimpan pada akun ini")
+    with b:
+        stat_card("Rata-rata nilai", f"{avg_score:.1f}" if total_attempts else "—", "Skala 0–100")
+    with c:
+        stat_card("Nilai tertinggi", str(best_score) if total_attempts else "—", "Skala 0–100")
+
+    st.write("")
+    left, right = st.columns([1.2, 1], gap="large")
+    with left:
+        st.markdown("### Mulai penilaian")
+        st.markdown(
+            """
+            <div class="surface">
+                <h3>Kerjakan satu paket esai</h3>
+                <p class="subtle">
+                    Isi jawaban untuk sepuluh soal. Setelah dikirim, sistem akan
+                    memproses jawaban dan menampilkan skor setiap soal serta nilai total.
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if st.button("Mulai mengerjakan", type="primary", use_container_width=True):
+            go("assessment")
+    with right:
+        st.markdown("### Catatan")
+        st.info(
+            "Tuliskan jawaban dengan bahasa sendiri. Pastikan setiap jawaban sesuai "
+            "dengan pertanyaan. Skor otomatis tetap perlu ditinjau oleh pendidik."
+        )
+
+    if total_attempts:
+        st.write("")
+        st.markdown("### Pengerjaan terakhir")
+        latest = data.iloc[0]
+        st.markdown(
+            f"""
+            <div class="surface">
+                <div class="small-label">Pengerjaan #{int(latest['id'])}</div>
+                <h3>{int(latest['total_rounded'])} / 100</h3>
+                <p class="subtle">Dikirim pada {latest['created_at']}</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if st.button("Lihat hasil terakhir"):
+            st.session_state["last_attempt_id"] = int(latest["id"])
+            go("result")
+
+
+def render_assessment(user: dict[str, Any]) -> None:
+    st.markdown('<div class="section-kicker">Lembar jawaban</div>', unsafe_allow_html=True)
+    st.title("Penilaian esai")
+    st.markdown(
+        '<p class="subtle">Kerjakan satu soal pada satu waktu. Jawaban tersimpan selama sesi dan dapat diperiksa sebelum dikirim.</p>',
+        unsafe_allow_html=True,
+    )
+
+    with st.spinner("Memeriksa kesiapan model penelitian..."):
+        paket, encoder, aes, error = load_model_bundle(str(MODEL_PATH), str(INFERENCE_PATH))
+    if error:
+        st.error("Mesin penilaian belum siap.")
+        st.write(error)
+        st.caption(
+            "Aplikasi mengambil model_terbaik.pkl dari repository GitHub penelitian. "
+            "Jika repository privat, atur [github] token di Streamlit Secrets."
+        )
+        return
+
+    soal = paket.get("soal_teks", [])
+    if len(soal) != 10:
+        st.error(f"Paket model memuat {len(soal)} soal. Aplikasi mengharapkan 10 soal.")
+        return
+
+    st.markdown(
+        f'<span class="status-pill"><span class="status-dot"></span> Model aktif · {paket.get("skenario", "S3 Hybrid")}</span>',
+        unsafe_allow_html=True,
+    )
+    st.caption("Encoder BGE-M3 dan IndoELECTRA dimuat dari Hugging Face saat inferensi pertama. Proses awal membutuhkan internet dan memori yang memadai.")
+
+    total_soal = len(soal)
+    for idx in range(1, total_soal + 1):
+        st.session_state.setdefault(f"answer_{idx}", "")
+    st.session_state.setdefault("assessment_question", 1)
+    current = max(1, min(int(st.session_state["assessment_question"]), total_soal))
+    answered_count = sum(bool(str(st.session_state.get(f"answer_{idx}", "")).strip()) for idx in range(1, total_soal + 1))
+
+    st.progress(answered_count / total_soal, text=f"{answered_count} dari {total_soal} soal sudah diisi")
+    st.markdown("#### Navigasi soal")
+    for row_start in (1, 6):
+        cols = st.columns(5, gap="small")
+        for offset, col in enumerate(cols):
+            qno = row_start + offset
+            with col:
+                is_answered = bool(str(st.session_state.get(f"answer_{qno}", "")).strip())
+                label = ("✓ " if is_answered else "○ ") + str(qno)
+                if st.button(
+                    label,
+                    key=f"assessment_jump_{qno}",
+                    type="primary" if qno == current else "secondary",
+                    use_container_width=True,
+                ):
+                    st.session_state["assessment_question"] = qno
+                    st.rerun()
+
+    st.markdown('<div class="surface">', unsafe_allow_html=True)
+    st.markdown(f'<div class="section-kicker">Soal {current} dari {total_soal}</div>', unsafe_allow_html=True)
+    st.markdown(f"### {soal[current - 1]}")
+    st.text_area(
+        "Jawaban Anda",
+        key=f"answer_{current}",
+        height=260,
+        placeholder="Tuliskan jawaban esai Anda secara jelas dan lengkap...",
+        help="Jawaban akan diproses oleh model Automated Essay Scoring setelah seluruh soal selesai.",
+    )
+    st.markdown('</div>', unsafe_allow_html=True)
+
+    nav_left, nav_right, nav_review = st.columns([1, 1, 1.5])
+    with nav_left:
+        if st.button("← Sebelumnya", disabled=current == 1, use_container_width=True):
+            st.session_state["assessment_question"] = current - 1
+            st.rerun()
+    with nav_right:
+        if st.button("Selanjutnya →", disabled=current == total_soal, type="secondary", use_container_width=True):
+            st.session_state["assessment_question"] = current + 1
+            st.rerun()
+    with nav_review:
+        if st.button("Periksa jawaban", type="primary", use_container_width=True):
+            st.session_state["page"] = "assessment_review"
+            st.rerun()
+
+
+def render_assessment_review(user: dict[str, Any]) -> None:
+    st.markdown('<div class="section-kicker">Pemeriksaan akhir</div>', unsafe_allow_html=True)
+    st.title("Periksa jawaban sebelum dikirim")
+    paket, encoder, aes, error = load_model_bundle(str(MODEL_PATH), str(INFERENCE_PATH))
+    if error:
+        st.error(error)
+        return
+
+    soal = paket.get("soal_teks", [])
+    answers = [str(st.session_state.get(f"answer_{idx}", "")) for idx in range(1, len(soal) + 1)]
+    missing = [idx for idx, answer in enumerate(answers, start=1) if not answer.strip()]
+    if missing:
+        st.warning("Masih ada jawaban yang kosong: " + ", ".join(map(str, missing)))
+    else:
+        st.success("Semua jawaban sudah terisi. Periksa kembali sebelum mengirim.")
+
+    for idx, (question_text, answer) in enumerate(zip(soal, answers), start=1):
+        with st.expander(f"Soal {idx} · {'Sudah diisi' if answer.strip() else 'Belum diisi'}", expanded=idx in missing[:1]):
+            st.markdown(f"**Pertanyaan**\n\n{question_text}")
+            st.write(answer if answer.strip() else "Belum ada jawaban.")
+            if st.button("Ubah jawaban ini", key=f"review_edit_{idx}"):
+                st.session_state["assessment_question"] = idx
+                st.session_state["page"] = "assessment"
+                st.rerun()
+
+    left, right = st.columns(2)
+    with left:
+        if st.button("← Kembali ke pengerjaan", use_container_width=True):
+            st.session_state["assessment_question"] = missing[0] if missing else 1
+            st.session_state["page"] = "assessment"
+            st.rerun()
+    with right:
+        submitted = st.button(
+            "Kirim dan nilai jawaban",
+            type="primary",
+            disabled=bool(missing),
+            use_container_width=True,
+        )
+
+    if submitted:
+        try:
+            with st.spinner("Model sedang memproses sepuluh jawaban. Proses pertama dapat memerlukan waktu lebih lama."):
+                result = aes.total_siswa(paket, answers, encoder)
+
+            response_rows = []
+            for idx, item in enumerate(result["per_soal"], start=1):
+                response_rows.append(
+                    {
+                        "question_text": str(soal[idx - 1]),
+                        "answer_text": answers[idx - 1],
+                        **item,
+                    }
+                )
+
+            if st.session_state.get("guest", False):
+                st.session_state["trial_result"] = {
+                    "result": result,
+                    "responses": response_rows,
+                    "model_scenario": str(paket.get("skenario", "S3 Hybrid")),
+                    "model_qwk": model_qwk(paket),
+                }
+                target_page = "trial_result"
+            else:
+                attempt_id = save_attempt(
+                    user_id=user["id"],
+                    result=result,
+                    responses=response_rows,
+                    model_scenario=str(paket.get("skenario", "S3 Hybrid")),
+                    model_qwk=model_qwk(paket),
+                )
+                st.session_state["last_attempt_id"] = attempt_id
+                target_page = "result"
+            for idx in range(1, len(soal) + 1):
+                st.session_state.pop(f"answer_{idx}", None)
+            st.session_state.pop("assessment_question", None)
+            st.session_state["page"] = target_page
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Penilaian gagal dijalankan: {type(exc).__name__}: {exc}")
+            st.caption("Periksa koneksi internet, ketersediaan memori, dan kesesuaian versi pustaka model.")
+
+
+def render_attempt_result(attempt_id: int, viewer: dict[str, Any]) -> None:
+    record = attempt_record(attempt_id)
+    if record is None:
+        st.error("Data pengerjaan tidak ditemukan.")
+        return
+    if viewer["role"] != "admin" and record["user_id"] != viewer["id"]:
+        st.error("Kamu tidak memiliki akses ke hasil ini.")
+        return
+
+    detail = attempt_responses(attempt_id)
+    st.markdown('<div class="section-kicker">Hasil penilaian</div>', unsafe_allow_html=True)
+    st.title(f"Hasil pengerjaan #{attempt_id}")
+    st.caption(f"{record['full_name']} · {record['username']} · {record['created_at']}")
+
+    a, b, c = st.columns(3)
+    with a:
+        st.metric("Nilai total", f"{record['total_rounded']} / 100")
+    with b:
+        st.metric("Nilai desimal", f"{record['total_decimal']:.2f} / 100")
+    with c:
+        st.metric("Jawaban dinilai", f"{record['answer_count']} / 10")
+
+    st.markdown("### Rincian per soal")
+    if not detail.empty:
+        table = detail[
+            ["question_no", "score_rounded", "score_decimal", "isi", "organisasi", "tata_bahasa", "mekanik"]
+        ].copy()
+        table.columns = [
+            "Soal", "Skor / 10", "Skor desimal", "Isi / 4",
+            "Organisasi / 2", "Tata bahasa / 2", "Mekanik / 2",
+        ]
+        st.dataframe(
+            table.style.format(
+                {
+                    "Skor desimal": "{:.2f}",
+                    "Isi / 4": "{:.2f}",
+                    "Organisasi / 2": "{:.2f}",
+                    "Tata bahasa / 2": "{:.2f}",
+                    "Mekanik / 2": "{:.2f}",
+                }
+            ),
+            use_container_width=True,
+            hide_index=True,
+        )
+
+        for row in detail.to_dict("records"):
+            with st.expander(f"Soal {row['question_no']} · skor {row['score_rounded']}/10"):
+                st.markdown("**Pertanyaan**")
+                st.write(row["question_text"])
+                st.markdown("**Jawaban**")
+                st.write(row["answer_text"])
+                rubric_cols = st.columns(4)
+                for col, key in zip(rubric_cols, ("isi", "organisasi", "tata_bahasa", "mekanik")):
+                    with col:
+                        st.metric(
+                            RUBRIC_LABELS[key],
+                            f"{float(row[key] or 0):.2f}",
+                            help=f"Skor maksimum {RUBRIC_MAX[key]}",
+                        )
+
+        csv_data = detail.to_csv(index=False).encode("utf-8-sig")
+        st.download_button(
+            "Unduh rincian hasil (CSV)",
+            data=csv_data,
+            file_name=f"hasil_penilaian_{attempt_id}.csv",
+            mime="text/csv",
+        )
+
+    st.info(
+        "Skor merupakan prediksi model berdasarkan pola data penelitian. "
+        "Gunakan hasil ini sebagai bahan bantu evaluasi, bukan sebagai satu-satunya dasar keputusan akademik."
+    )
+
+    c1, c2 = st.columns(2)
+    with c1:
+        if viewer["role"] == "admin":
+            if st.button("Kembali ke daftar hasil", use_container_width=True):
+                go("admin_results")
+        else:
+            if st.button("Kembali ke dashboard", use_container_width=True):
+                go("dashboard")
+    with c2:
+        if viewer["role"] == "user":
+            if st.button("Kerjakan paket baru", type="primary", use_container_width=True):
+                go("assessment")
+
+
+def render_trial_result() -> None:
+    trial = st.session_state.get("trial_result")
+    if not trial:
+        st.info("Belum ada hasil uji coba. Mulai uji coba untuk melihat prediksi.")
+        if st.button("Coba uji coba", type="primary"):
+            st.session_state["guest"] = True
+            go("assessment")
+        return
+
+    result = trial["result"]
+    responses = trial["responses"]
+    st.markdown('<div class="section-kicker">Hasil uji coba</div>', unsafe_allow_html=True)
+    st.title("Hasil penilaian uji coba")
+    st.info(
+        "Hasil ini hanya ditampilkan pada sesi ini dan belum disimpan ke database. "
+        "Buat akun jika Anda ingin menyimpan dan mengunduh hasil."
+    )
+
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        st.metric("Total skor", f"{int(result['total_bulat'])}/100")
+    with c2:
+        st.metric("Total desimal", f"{float(result['total_desimal']):.2f}")
+    with c3:
+        st.metric("Jumlah jawaban", len(responses))
+
+    for idx, item in enumerate(result["per_soal"], start=1):
+        with st.expander(f"Soal {idx} — skor {int(item['skor_bulat'])}/10"):
+            st.markdown(f"**Jawaban:** {responses[idx - 1]['answer_text']}")
+            rubric_cols = st.columns(4)
+            for col, key in zip(rubric_cols, ("isi", "organisasi", "tata_bahasa", "mekanik")):
+                with col:
+                    st.metric(
+                        RUBRIC_LABELS[key],
+                        f"{float(item[key]):.2f}",
+                        help=f"Skor maksimum {RUBRIC_MAX[key]}",
+                    )
+
+    b1, b2 = st.columns(2)
+    with b1:
+        if st.button("Buat akun untuk menyimpan & mengunduh", type="primary", use_container_width=True):
+            go("register")
+    with b2:
+        if st.button("Kembali ke uji coba", use_container_width=True):
+            go("assessment")
+
+
+def render_history(user: dict[str, Any]) -> None:
+    st.markdown('<div class="section-kicker">Riwayat pengguna</div>', unsafe_allow_html=True)
+    st.title("Riwayat penilaian")
+    data = user_attempts(user["id"])
+    if data.empty:
+        st.info("Belum ada pengerjaan yang tersimpan.")
+        if st.button("Mulai penilaian", type="primary"):
+            go("assessment")
+        return
+
+    display = data.rename(
+        columns={
+            "id": "ID",
+            "created_at": "Waktu",
+            "total_decimal": "Nilai desimal",
+            "total_rounded": "Nilai / 100",
+            "answer_count": "Jawaban",
+            "model_scenario": "Model",
+        }
+    )
+    st.dataframe(
+        display[["ID", "Waktu", "Nilai / 100", "Nilai desimal", "Jawaban", "Model"]].style.format(
+            {"Nilai desimal": "{:.2f}"}
+        ),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    st.markdown("### Buka rincian")
+    choices = {
+        f"#{int(row['id'])} · {int(row['total_rounded'])}/100 · {row['created_at']}": int(row["id"])
+        for _, row in data.iterrows()
+    }
+    selected_label = st.selectbox("Pilih pengerjaan", list(choices.keys()))
+    if st.button("Lihat hasil", type="primary"):
+        st.session_state["last_attempt_id"] = choices[selected_label]
+        go("result")
+
+
+def render_profile(user: dict[str, Any]) -> None:
+    st.markdown('<div class="section-kicker">Akun pengguna</div>', unsafe_allow_html=True)
+    st.title("Profil")
+    with st.form("profile_form"):
+        st.text_input("Username", value=user["username"], disabled=True)
+        full_name = st.text_input("Nama lengkap", value=user["full_name"])
+        email = st.text_input("Email", value=user.get("email") or "")
+        submitted = st.form_submit_button("Simpan perubahan", type="primary")
+
+    if submitted:
+        if len(full_name.strip()) < 2:
+            st.error("Nama lengkap perlu diisi.")
+        else:
+            update_profile(user["id"], full_name, email)
+            st.session_state["user"]["full_name"] = full_name.strip()
+            st.session_state["user"]["email"] = email.strip()
+            st.success("Profil berhasil diperbarui.")
+
+
+def render_admin_dashboard() -> None:
+    st.markdown('<div class="section-kicker">Panel administrator</div>', unsafe_allow_html=True)
+    st.title("Ringkasan aplikasi")
+    users = list_users()
+    attempts = all_attempts()
+
+    n_users = int((users["role"] == "user").sum()) if not users.empty else 0
+    n_attempts = len(attempts)
+    avg_score = float(attempts["total_rounded"].mean()) if n_attempts else 0.0
+    active_users = int(((users["role"] == "user") & (users["is_active"] == 1)).sum()) if not users.empty else 0
+
+    a, b, c, d = st.columns(4)
+    with a:
+        stat_card("Pengguna terdaftar", str(n_users), "Tidak termasuk admin")
+    with b:
+        stat_card("Akun aktif", str(active_users), "Pengguna yang dapat masuk")
+    with c:
+        stat_card("Paket dinilai", str(n_attempts), "Seluruh akun")
+    with d:
+        stat_card("Rata-rata nilai", f"{avg_score:.1f}" if n_attempts else "—", "Skala 0–100")
+
+    st.write("")
+    st.markdown("### Aktivitas terbaru")
+    if attempts.empty:
+        st.info("Belum ada penilaian yang masuk.")
+    else:
+        st.dataframe(
+            attempts.head(10)[
+                ["id", "created_at", "username", "full_name", "total_rounded", "model_scenario"]
+            ].rename(
+                columns={
+                    "id": "ID",
+                    "created_at": "Waktu",
+                    "username": "Username",
+                    "full_name": "Nama",
+                    "total_rounded": "Nilai / 100",
+                    "model_scenario": "Model",
+                }
+            ),
+            use_container_width=True,
+            hide_index=True,
+        )
+
+    if st.button("Buka seluruh hasil penilaian", type="primary"):
+        go("admin_results")
+
+
+def render_admin_results() -> None:
+    st.markdown('<div class="section-kicker">Panel administrator</div>', unsafe_allow_html=True)
+    st.title("Seluruh hasil penilaian")
+    data = all_attempts()
+
+    if data.empty:
+        st.info("Belum ada hasil penilaian.")
+        return
+
+    search = st.text_input("Cari berdasarkan username atau nama")
+    if search.strip():
+        mask = (
+            data["username"].str.contains(search.strip(), case=False, na=False)
+            | data["full_name"].str.contains(search.strip(), case=False, na=False)
+        )
+        filtered = data[mask].copy()
+    else:
+        filtered = data.copy()
+
+    st.caption(f"{len(filtered)} pengerjaan ditampilkan.")
+    view = filtered.rename(
+        columns={
+            "id": "ID",
+            "created_at": "Waktu",
+            "username": "Username",
+            "full_name": "Nama",
+            "total_decimal": "Nilai desimal",
+            "total_rounded": "Nilai / 100",
+            "answer_count": "Jawaban",
+            "model_scenario": "Model",
+        }
+    )
+    st.dataframe(
+        view[["ID", "Waktu", "Username", "Nama", "Nilai / 100", "Nilai desimal", "Jawaban", "Model"]].style.format(
+            {"Nilai desimal": "{:.2f}"}
+        ),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    csv_frame = admin_export_data()
+    st.download_button(
+        "Unduh seluruh data penilaian (CSV)",
+        data=csv_frame.to_csv(index=False).encode("utf-8-sig"),
+        file_name="data_penilaian_esai.csv",
+        mime="text/csv",
+    )
+
+    st.markdown("### Lihat rincian pengerjaan")
+    if not filtered.empty:
+        choices = {
+            f"#{int(row['id'])} · {row['username']} · {int(row['total_rounded'])}/100": int(row["id"])
+            for _, row in filtered.iterrows()
+        }
+        selected = st.selectbox("Pilih pengerjaan", list(choices.keys()))
+        if st.button("Buka rincian", type="primary"):
+            st.session_state["last_attempt_id"] = choices[selected]
+            go("result")
+
+
+def render_admin_users(current: dict[str, Any]) -> None:
+    st.markdown('<div class="section-kicker">Panel administrator</div>', unsafe_allow_html=True)
+    st.title("Manajemen pengguna")
+    users = list_users()
+    if users.empty:
+        st.info("Belum ada akun pengguna.")
+        return
+
+    st.dataframe(
+        users[["username", "full_name", "email", "role", "is_active", "created_at"]].rename(
+            columns={
+                "username": "Username",
+                "full_name": "Nama",
+                "email": "Email",
+                "role": "Peran",
+                "is_active": "Aktif",
+                "created_at": "Terdaftar",
+            }
+        ),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    st.markdown("### Ubah status akun")
+    non_admin = users[users["role"] == "user"]
+    if non_admin.empty:
+        st.caption("Belum ada akun pengguna yang dapat dikelola.")
+        return
+
+    options = {
+        f"{row['username']} · {row['full_name']}": int(row["id"])
+        for _, row in non_admin.iterrows()
+    }
+    label = st.selectbox("Pilih akun", list(options.keys()))
+    selected_id = options[label]
+    selected_row = non_admin[non_admin["id"] == selected_id].iloc[0]
+    is_active = bool(selected_row["is_active"])
+
+    st.caption("Status saat ini: " + ("Aktif" if is_active else "Nonaktif"))
+    button_label = "Nonaktifkan akun" if is_active else "Aktifkan akun"
+    if st.button(button_label, type="primary"):
+        set_user_active(selected_id, not is_active)
+        st.success("Status akun diperbarui.")
+        st.rerun()
+
+
+def render_admin_model() -> None:
+    st.markdown('<div class="section-kicker">Panel administrator</div>', unsafe_allow_html=True)
+    st.title("Informasi model penelitian")
+
+    paket, encoder, aes, error = load_model_bundle(str(MODEL_PATH), str(INFERENCE_PATH))
+    if error:
+        st.warning("Paket model belum terpasang atau belum dapat dibaca.")
+        st.write(error)
+        st.caption("Model diambil otomatis dari repository GitHub penelitian. Jika repository privat, isi token baca pada Streamlit Secrets.")
+    else:
+        st.success(f"Paket aktif: {paket.get('skenario', 'Tidak diketahui')}")
+        st.write("Model embedding:", ", ".join(paket.get("model_names", {}).values()))
+        st.write("Panjang token maksimum:", paket.get("max_len", "—"))
+        st.write("Jumlah soal:", len(paket.get("soal_teks", [])))
+        st.write("Jumlah fitur numerik:", len(paket.get("nama_fitur_numerik", [])))
+
+        evaluation = paket.get("evaluasi_cv", {})
+        if evaluation:
+            cols = st.columns(4)
+            for col, key, label in zip(
+                cols,
+                ("QWK", "AC2_q", "AC2_l", "MAE"),
+                ("QWK", "Gwet AC2-q", "Gwet AC2-l", "MAE"),
+            ):
+                with col:
+                    value = evaluation.get(key)
+                    st.metric(label, f"{float(value):.4f}" if value is not None else "—")
+
+    st.markdown("### Perbandingan tiga skenario")
+    table = pd.DataFrame(
+        [
+            {"Skenario": "S1 BGE-M3", "QWK tuned": 0.7202, "CI S3 − S1": "−0,0012 s.d. 0,0115"},
+            {"Skenario": "S2 IndoELECTRA", "QWK tuned": 0.7062, "CI S3 − S2": "0,0060 s.d. 0,0327"},
+            {"Skenario": "S3 Hybrid", "QWK tuned": 0.7250, "Status": "QWK tertinggi"},
+        ]
+    )
+    st.dataframe(
+        table.style.format({"QWK tuned": "{:.4f}"}),
+        use_container_width=True,
+        hide_index=True,
+    )
+    st.info(
+        "S3 dipilih karena QWK tuned tertinggi. Bootstrap menunjukkan S3 setara dengan S1 "
+        "dan berbeda dari S2 pada data evaluasi ini. Hasil satu seed belum membuktikan "
+        "keunggulan yang stabil pada pembagian data lain."
+    )
+    st.markdown(
+        """
+        **Catatan infrastruktur:** paket `.pkl` hanya menyimpan parameter Ridge, scaler,
+        cutpoint, teks soal/kunci, dan embedding kunci. Bobot BGE-M3 serta IndoELECTRA
+        diunduh dari Hugging Face ketika inferensi pertama kali dijalankan.
+        """
+    )
+
+
+# ---------------------------------------------------------------------
+# Router aplikasi
+# ---------------------------------------------------------------------
+init_database()
+
+if "page" not in st.session_state:
+    st.session_state["page"] = "home"
+
+user = current_user()
+guest = bool(st.session_state.get("guest", False))
+if user is not None and guest:
+    guest = False
+    st.session_state.pop("guest", None)
+    st.session_state.pop("trial_result", None)
+page = st.session_state.get("page", "home")
+
+if guest and page not in {"home", "about", "login", "register", "assessment", "assessment_review", "trial_result"}:
+    page = "assessment"
+    st.session_state["page"] = page
+elif user is None and page not in {"home", "about", "login", "register"} and not guest:
+    page = "login"
+    st.session_state["page"] = page
+elif user is not None and page in {"home", "about", "login", "register"}:
+    page = "admin_dashboard" if user["role"] == "admin" else "dashboard"
+    st.session_state["page"] = page
+elif user is not None and user["role"] == "user" and page.startswith("admin_"):
+    page = "dashboard"
+    st.session_state["page"] = page
+elif user is not None and user["role"] == "admin" and page in {"dashboard", "assessment", "assessment_review", "history", "profile"}:
+    page = "admin_dashboard"
+    st.session_state["page"] = page
+
+render_topbar()
+
+if page == "home":
+    render_landing()
+elif page == "about":
+    render_about()
+elif page == "login":
+    render_login()
+elif page == "register":
+    render_register()
+elif page == "dashboard" and user:
+    render_user_dashboard(user)
+elif page == "assessment" and ((user and user["role"] == "user") or guest):
+    render_assessment(GUEST_USER if guest else user)
+elif page == "assessment_review" and ((user and user["role"] == "user") or guest):
+    render_assessment_review(GUEST_USER if guest else user)
+elif page == "trial_result" and guest:
+    render_trial_result()
+elif page == "history" and user and user["role"] == "user":
+    render_history(user)
+elif page == "profile" and user and user["role"] == "user":
+    render_profile(user)
+elif page == "result" and user:
+    attempt_id = st.session_state.get("last_attempt_id")
+    if attempt_id is None:
+        go("dashboard" if user["role"] == "user" else "admin_dashboard")
+    else:
+        render_attempt_result(int(attempt_id), user)
+elif page == "admin_dashboard" and user and user["role"] == "admin":
+    render_admin_dashboard()
+elif page == "admin_results" and user and user["role"] == "admin":
+    render_admin_results()
+elif page == "admin_users" and user and user["role"] == "admin":
+    render_admin_users(user)
+elif page == "admin_model" and user and user["role"] == "admin":
+    render_admin_model()
+else:
+    render_landing()
+
+render_footer()
