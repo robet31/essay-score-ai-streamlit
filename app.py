@@ -23,15 +23,16 @@ import streamlit as st
 # ---------------------------------------------------------------------
 # Konfigurasi aplikasi
 # ---------------------------------------------------------------------
+BASE_DIR = Path(__file__).resolve().parent
+APP_ICON = BASE_DIR / "assets" / "logo_utm.png"
+
 st.set_page_config(
     page_title="Ruang Nilai | Automated Essay Scoring",
-    page_icon="✦",
+    page_icon=str(APP_ICON) if APP_ICON.exists() else "R",
     layout="wide",
     initial_sidebar_state="collapsed",
     menu_items={"Get help": None, "Report a bug": None, "About": None},
 )
-
-BASE_DIR = Path(__file__).resolve().parent
 MODEL_PATH = Path(os.getenv("AES_MODEL_PATH", str(BASE_DIR / "model_terbaik.pkl")))
 INFERENCE_PATH = BASE_DIR / "inferensi_aes.py"
 MODEL_GITHUB_REPO = "robet31/Project-Hybrid-AES"
@@ -163,9 +164,13 @@ st.markdown(
         --blue-dark: #234a7d;
         --muted: #68778b;
         --line: #e4eaf1;
+        --line-strong: #cfd9e6;
         --paper: #ffffff;
         --canvas: #f5f7fb;
         --mint: #eaf5f1;
+        --radius-sm: 10px;
+        --radius-md: 14px;
+        --radius-lg: 18px;
     }
 
     [data-testid="stSidebar"], [data-testid="collapsedControl"] {
@@ -201,23 +206,19 @@ st.markdown(
         display: flex;
         align-items: center;
         gap: 10px;
-        min-height: 42px;
+        min-height: 40px;
         color: var(--navy);
         font-weight: 800;
         font-size: 1.08rem;
         letter-spacing: -0.03em;
     }
-    .brand-mark {
-        width: 34px;
-        height: 34px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: 11px;
-        color: white;
-        background: linear-gradient(145deg, #315f9f, #14243a);
-        font-size: 17px;
-        box-shadow: 0 6px 14px rgba(20, 36, 58, .16);
+    .brand-logo {
+        display: block;
+        height: 30px;
+        width: auto;
+    }
+    .brand-name {
+        white-space: nowrap;
     }
     .topline {
         border-bottom: 1px solid var(--line);
@@ -237,20 +238,15 @@ st.markdown(
         text-transform: uppercase;
     }
     .hero {
-        position: relative;
-        overflow: hidden;
-        padding: 54px 52px;
-        border-radius: 26px;
+        padding: 48px 46px;
+        border-radius: var(--radius-lg);
         color: white;
-        background:
-            radial-gradient(circle at 85% 18%, rgba(107, 153, 207, .36), transparent 28%),
-            linear-gradient(125deg, #14243a 0%, #1e3c61 58%, #315f9f 100%);
-        box-shadow: 0 20px 50px rgba(22, 42, 68, .13);
+        background: var(--navy);
     }
     .hero h1 {
         color: white;
-        font-size: clamp(2.15rem, 4.4vw, 3.7rem);
-        line-height: 1.08;
+        font-size: clamp(2.05rem, 4.2vw, 3.4rem);
+        line-height: 1.1;
         max-width: 720px;
         margin: 18px 0 16px 0;
     }
@@ -265,9 +261,9 @@ st.markdown(
         margin-bottom: 0;
     }
     .hero .eyebrow {
-        background: rgba(255,255,255,.10);
-        color: #e7f1fc;
-        border-color: rgba(255,255,255,.22);
+        background: transparent;
+        color: #d8e6f5;
+        border-color: rgba(255,255,255,.24);
     }
     .section-kicker {
         color: #315f9f;
@@ -285,9 +281,9 @@ st.markdown(
     .surface {
         background: white;
         border: 1px solid var(--line);
-        border-radius: 18px;
+        border-radius: var(--radius-md);
         padding: 20px 22px;
-        box-shadow: 0 6px 22px rgba(24, 43, 67, .035);
+        height: 100%;
     }
     .surface h3 {
         margin-top: 0;
@@ -295,9 +291,10 @@ st.markdown(
     .stat-card {
         background: white;
         border: 1px solid var(--line);
-        border-radius: 16px;
+        border-radius: var(--radius-md);
         padding: 18px 20px;
         min-height: 112px;
+        height: 100%;
     }
     .stat-label {
         color: #748196;
@@ -349,28 +346,23 @@ st.markdown(
     }
     .intro-panel {
         margin-top: 18px;
-        padding: 14px;
-        border: 1px solid #cfe3f7;
-        border-radius: 26px;
-        background: linear-gradient(135deg, #e8f4ff 0%, #dceeff 100%);
     }
     .intro-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
         gap: 14px;
-        align-items: stretch;
+        align-items: start;
     }
     .intro-card {
         container: intro / inline-size;
         display: grid;
         grid-template-rows: auto 1fr auto;
-        gap: 14px;
+        gap: 16px;
         min-inline-size: 0;
-        padding: 26px 28px;
+        padding: 24px 26px;
         background: var(--paper);
         border: 1px solid var(--line);
-        border-radius: 20px;
-        box-shadow: 0 8px 24px rgba(20, 36, 58, .06);
+        border-radius: var(--radius-lg);
     }
     .brand-lockup {
         display: flex;
@@ -387,19 +379,25 @@ st.markdown(
     }
     .si-badge {
         display: inline-flex;
-        flex-wrap: wrap;
-        align-items: baseline;
-        gap: 3px 7px;
+        flex-direction: column;
+        justify-content: center;
+        gap: 2px;
         min-block-size: 44px;
-        padding: 8px 16px;
-        border: 1px solid #c8dcf3;
-        border-radius: 12px;
-        background: #f5f9ff;
-        color: var(--blue-dark);
-        font-size: .92rem;
+        padding: 8px 14px;
+        border: 1px solid var(--line-strong);
+        border-radius: var(--radius-sm);
+        background: #f7f9fc;
+        color: var(--navy);
+        font-size: .9rem;
         font-weight: 800;
         line-height: 1.2;
-        letter-spacing: -.02em;
+        letter-spacing: -.01em;
+    }
+    .si-badge small {
+        color: var(--muted);
+        font-size: .72rem;
+        font-weight: 600;
+        letter-spacing: 0;
     }
     .intro-kicker {
         color: var(--blue);
@@ -416,7 +414,6 @@ st.markdown(
     }
     .intro-copy {
         margin: 0;
-        align-self: center;
         color: #35465c;
         font-size: .96rem;
         line-height: 1.7;
@@ -437,6 +434,13 @@ st.markdown(
         color: #42536a;
         font-size: .8rem;
         font-weight: 650;
+    }
+    /* Streamlit merender label tombol di dalam <p>; tanpa aturan ini warna
+       paragraf global menimpa warna teks tombol primer. */
+    div.stButton > button p,
+    div.stFormSubmitButton > button p,
+    div.stDownloadButton > button p {
+        color: inherit;
     }
     .mini-stats {
         display: grid;
@@ -471,43 +475,56 @@ st.markdown(
         color: #8390a2;
         font-size: .78rem;
     }
-    div.stButton > button, div.stFormSubmitButton > button {
-        border-radius: 11px;
-        min-height: 44px;
+    div.stButton > button, div.stFormSubmitButton > button, div.stDownloadButton > button {
+        border-radius: var(--radius-sm);
+        min-height: 42px;
         font-weight: 700;
-        border: 1px solid #c9d6e6;
-        transition: all .15s ease;
-        box-shadow: 0 1px 2px rgba(20, 36, 58, .06);
+        font-size: .9rem;
+        border: 1px solid var(--line-strong);
+        background: #ffffff;
+        color: var(--navy);
+        transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+        box-shadow: none;
     }
     div.stButton > button[kind="primary"],
-    div.stFormSubmitButton > button[kind="primary"] {
-        background: #315f9f;
-        border-color: #315f9f;
+    div.stFormSubmitButton > button[kind="primary"],
+    div.stFormSubmitButton > button[kind="primaryFormSubmit"] {
+        background: var(--blue);
+        border-color: var(--blue);
         color: white;
     }
     div.stButton > button[kind="secondary"],
     div.stFormSubmitButton > button[kind="secondary"] {
-        background: #eef4fb;
-        border-color: #315f9f;
-        color: #234a7d;
+        background: #ffffff;
+        border-color: var(--line-strong);
+        color: var(--navy);
     }
     div.stButton > button:hover,
-    div.stFormSubmitButton > button:hover {
-        border-color: #315f9f;
-        background: #f7faff;
-        color: #234a7d;
+    div.stFormSubmitButton > button:hover,
+    div.stDownloadButton > button:hover {
+        border-color: var(--blue);
+        background: #f4f7fb;
+        color: var(--blue-dark);
+    }
+    div.stButton > button:focus-visible,
+    div.stFormSubmitButton > button:focus-visible,
+    div.stDownloadButton > button:focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: 2px;
+        box-shadow: none;
     }
     div.stButton > button[kind="primary"]:hover,
-    div.stFormSubmitButton > button[kind="primary"]:hover {
-        background: #234a7d;
-        border-color: #234a7d;
+    div.stFormSubmitButton > button[kind="primary"]:hover,
+    div.stFormSubmitButton > button[kind="primaryFormSubmit"]:hover {
+        background: var(--blue-dark);
+        border-color: var(--blue-dark);
         color: white;
     }
     div.stButton > button[kind="secondary"]:hover,
     div.stFormSubmitButton > button[kind="secondary"]:hover {
-        background: #315f9f;
-        border-color: #315f9f;
-        color: white;
+        background: #f4f7fb;
+        border-color: var(--blue);
+        color: var(--blue-dark);
     }
     div.stButton > button:disabled,
     div.stFormSubmitButton > button:disabled {
@@ -569,22 +586,27 @@ st.markdown(
     [data-testid="stTextInput"] input,
     [data-testid="stTextArea"] textarea,
     [data-testid="stSelectbox"] div[data-baseweb="select"] {
-        border-radius: 10px;
+        border-radius: var(--radius-sm);
+    }
+    [data-testid="stForm"] {
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
     }
     [data-testid="stMetric"] {
         background: white;
         border: 1px solid var(--line);
         padding: 14px 16px;
-        border-radius: 14px;
+        border-radius: var(--radius-md);
     }
     [data-testid="stExpander"] {
         background: white;
         border: 1px solid var(--line);
-        border-radius: 13px;
+        border-radius: var(--radius-md);
     }
     [data-testid="stDataFrame"] {
         border: 1px solid var(--line);
-        border-radius: 12px;
+        border-radius: var(--radius-sm);
         overflow: hidden;
     }
     .small-label {
@@ -597,7 +619,7 @@ st.markdown(
     .author-card {
         display: grid;
         grid-template-columns: auto 1fr;
-        align-items: center;
+        align-items: start;
         gap: 12px 14px;
         margin-top: 16px;
         padding: 16px;
@@ -608,12 +630,13 @@ st.markdown(
     .author-avatar {
         width: 46px;
         height: 46px;
+        margin-top: 2px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         border-radius: 50%;
         color: white;
-        background: linear-gradient(145deg, #315f9f, #14243a);
+        background: var(--navy);
         font-weight: 800;
         letter-spacing: .02em;
     }
@@ -647,15 +670,25 @@ st.markdown(
     }
     .author-link {
         grid-column: 1 / -1;
-        padding: 8px 12px;
-        border-radius: 10px;
-        background: #0a66c2;
-        color: #ffffff !important;
+        display: block;
+        padding: 9px 12px;
+        border: 1px solid var(--line-strong);
+        border-radius: var(--radius-sm);
+        background: #ffffff;
+        color: var(--blue-dark) !important;
         font-size: .8rem;
         font-weight: 700;
         text-align: center;
         text-decoration: none !important;
         white-space: nowrap;
+    }
+    .author-link:hover {
+        border-color: var(--blue);
+        background: #f4f7fb;
+    }
+    .author-link:focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: 2px;
     }
     .footer-note a {
         color: #315f9f;
@@ -663,10 +696,22 @@ st.markdown(
         text-decoration: none;
     }
     @media (max-width: 700px) {
-        .hero { padding: 34px 24px; border-radius: 19px; }
+        .hero { padding: 32px 22px; }
         .block-container { padding-left: 1rem; padding-right: 1rem; }
-        .hero h1 { font-size: 2.15rem; }
+        .hero h1 { font-size: 2rem; }
         .author-card { padding: 14px; }
+        .intro-card { padding: 20px; }
+        /* Di ponsel nama merek disembunyikan agar navigasi tetap satu baris. */
+        .brand-name { display: none; }
+        .st-key-topbar div[data-testid="stHorizontalBlock"] {
+            flex-wrap: nowrap !important;
+            gap: 0.15rem !important;
+        }
+        .st-key-topbar div.stButton > button {
+            min-height: 36px;
+            padding: 0.25rem 0.5rem;
+            font-size: 0.8rem;
+        }
     }
     </style>
     """,
@@ -1231,8 +1276,14 @@ def _render_topbar_row() -> None:
 
     cols = st.columns([2.3] + [1] * len(nav_items) + ([1.25] if user or guest else []))
     with cols[0]:
+        logo_uri = _asset_data_uri("logo_utm.png")
+        logo_html = (
+            f'<img class="brand-logo" src="{logo_uri}" alt="Logo Universitas Trunojoyo Madura">'
+            if logo_uri
+            else '<span class="brand-name">RN</span>'
+        )
         st.markdown(
-            '<div class="brand"><span class="brand-mark">R</span><span>Ruang Nilai</span></div>',
+            f'<div class="brand">{logo_html}<span class="brand-name">Ruang Nilai</span></div>',
             unsafe_allow_html=True,
         )
 
