@@ -30,7 +30,7 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 # Konfigurasi aplikasi
 # ---------------------------------------------------------------------
 BASE_DIR = Path(__file__).resolve().parent
-APP_ICON = BASE_DIR / "assets" / "logo_utm.png"
+APP_ICON = BASE_DIR / "assets" / "logo_ruang_nilai_ikon.png"
 
 st.set_page_config(
     page_title="Ruang Nilai | Automated Essay Scoring",
@@ -1522,9 +1522,9 @@ def _render_topbar_row() -> None:
 
     cols = st.columns([2.3] + [1] * len(nav_items) + ([1.25] if user or guest else []))
     with cols[0]:
-        logo_uri = _asset_data_uri("logo_utm.png")
+        logo_uri = _asset_data_uri("logo_ruang_nilai_ikon.png")
         logo_html = (
-            f'<img class="brand-logo" src="{logo_uri}" alt="Logo Universitas Trunojoyo Madura">'
+            f'<img class="brand-logo" src="{logo_uri}" alt="Logo Ruang Nilai">'
             if logo_uri
             else '<span class="brand-name">RN</span>'
         )
