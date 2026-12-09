@@ -24,6 +24,11 @@ import streamlit as st
 # Tokenizer paralel bisa bertabrakan dengan thread pemuatan model di latar
 # belakang; mematikannya membuat halaman lebih responsif saat model disiapkan.
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+# TensorFlow tidak dipakai aplikasi ini. Di Windows, pemuatan TF bersama torch
+# memicu access violation pada c10.dll saat inferensi di dalam Streamlit.
+os.environ.setdefault("TRANSFORMERS_NO_TF", "1")
+os.environ.setdefault("USE_TF", "0")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 
 
 # ---------------------------------------------------------------------
@@ -1049,8 +1054,14 @@ def verify_password(password: str, stored: str) -> bool:
 
 
 def setting_value(section: str, key: str, env_key: str) -> str | None:
-    secrets_files = (BASE_DIR / ".streamlit" / "secrets.toml", Path.home() / ".streamlit" / "secrets.toml")
-    if any(path.exists() for path in secrets_files):
+    """Baca Streamlit Secrets hanya bila sumbernya ada, lalu environment."""
+    secrets_files = (
+        BASE_DIR / ".streamlit" / "secrets.toml",
+        Path.home() / ".streamlit" / "secrets.toml",
+    )
+    # Streamlit Community Cloud menyimpan secrets tanpa berkas lokal; jangan
+    # akses st.secrets saat tidak ada sumber agar tidak muncul peringatan.
+    if Path("/mount/src").exists() or any(path.exists() for path in secrets_files):
         try:
             value = st.secrets.get(section, {}).get(key)
             if value:
@@ -1650,6 +1661,92 @@ def render_penjelasan_rentang() -> None:
         )
 
 
+# ---------------------------------------------------------------------
+# Komponen grafik
+# ---------------------------------------------------------------------
+CHART_BIRU = "#1f5f9e"
+CHART_BIRU_MUDA = "#4f9bd9"
+CHART_BIRU_PUCAT = "#9ec9ea"
+
+
+def grafik_bandingkan_model() -> None:
+    """Batang QWK dan Gwet AC2 untuk tiga skenario representasi teks."""
+    frame = pd.DataFrame(
+        [
+            {
+                "Skenario": nama,
+                "QWK": metrik["QWK"],
+                "AC2 kuadratik": metrik["AC2_q"],
+                "AC2 linear": metrik["AC2_l"],
+            }
+            for nama, metrik in STATIC_MODEL_RESULTS.items()
+        ]
+    ).set_index("Skenario")
+    st.bar_chart(frame, height=300, color=[CHART_BIRU, CHART_BIRU_MUDA, CHART_BIRU_PUCAT])
+    st.caption(
+        "Perbandingan QWK dan Gwet AC2 antar skenario. Semakin tinggi semakin baik; "
+        "S3 Hybrid dipakai aplikasi karena QWK tuned tertinggi."
+    )
+
+
+def grafik_skor_butir(nomor: list[int], skor: list[float]) -> None:
+    """Batang skor tiap butir soal pada skala 0-10."""
+    if not nomor:
+        return
+    frame = pd.DataFrame({"Soal": [f"S{int(n)}" for n in nomor], "Skor": skor}).set_index("Soal")
+    st.bar_chart(frame, height=260, color=CHART_BIRU)
+    st.caption(
+        "Skor tiap butir pada skala 0–10. Batang yang lebih pendek menandakan butir "
+        "yang perlu ditinjau ulang."
+    )
+
+
+def grafik_capaian_rubrik(rows: list[dict[str, Any]]) -> None:
+    """Capaian rata-rata empat aspek rubrik dibanding skor maksimumnya."""
+    if not rows:
+        return
+    frame = pd.DataFrame(
+        [
+            {
+                "Aspek": RUBRIC_LABELS[kunci],
+                "Capaian (%)": 100.0
+                * sum(float(row.get(kunci) or 0) for row in rows)
+                / (RUBRIC_MAX[kunci] * len(rows)),
+            }
+            for kunci in RUBRIC_LABELS
+        ]
+    ).set_index("Aspek")
+    st.bar_chart(frame, height=250, color=CHART_BIRU_MUDA)
+    st.caption("Capaian rata-rata tiap aspek rubrik dibanding skor maksimumnya.")
+
+
+def grafik_tren_nilai(data: pd.DataFrame) -> None:
+    """Garis nilai total dari pengerjaan paling lama ke paling baru."""
+    if data.empty:
+        return
+    frame = data.sort_values("id").copy()
+    frame["Pengerjaan"] = frame["id"].apply(lambda nilai: f"#{int(nilai)}")
+    st.line_chart(frame.set_index("Pengerjaan")["total_rounded"], height=250, color=CHART_BIRU)
+    st.caption("Nilai total tiap pengerjaan dari waktu ke waktu.")
+
+
+def grafik_distribusi_nilai(data: pd.DataFrame) -> None:
+    """Batang jumlah paket per rentang nilai total."""
+    if data.empty:
+        return
+    batas = [0, 60, 70, 80, 90, 100.01]
+    label = ["<60", "60–69", "70–79", "80–89", "90–100"]
+    kelompok = pd.cut(
+        data["total_rounded"].astype(float), bins=batas, labels=label, right=False
+    )
+    hitung = kelompok.value_counts().reindex(label, fill_value=0)
+    frame = pd.DataFrame(
+        {"Rentang nilai": hitung.index.astype(str), "Jumlah paket": hitung.to_numpy()}
+    ).set_index("Rentang nilai")
+    st.bar_chart(frame, height=260, color=CHART_BIRU)
+    st.caption("Sebaran nilai total dari seluruh pengerjaan yang tersimpan.")
+
+
 def author_card_html() -> str:
     nim_chip = (
         f'<span class="author-chip">NIM {AUTHOR["nim"]}</span>' if AUTHOR["nim"] else ""
@@ -2065,6 +2162,7 @@ def render_about() -> None:
         f"Sumber: {MODEL_GITHUB_REPO}/{METRIC_RUN}/hasil_pemilihan_model.csv "
         "(QWK tuned, validasi silang bersarang 5 outer × 5 inner)."
     )
+    grafik_bandingkan_model()
 
     st.markdown("### Dataset penelitian")
     dataset_cols = st.columns(4)
@@ -2214,6 +2312,8 @@ def render_user_dashboard(user: dict[str, Any]) -> None:
         )
 
     if total_attempts:
+        st.markdown("### Tren nilai")
+        grafik_tren_nilai(data)
         st.markdown("### Pengerjaan terakhir")
         latest = data.iloc[0]
         st.markdown(
@@ -2451,6 +2551,8 @@ def render_attempt_result(attempt_id: int, viewer: dict[str, Any]) -> None:
     st.markdown("### Rincian per soal")
     render_keterangan_rubrik()
     if not detail.empty:
+        grafik_skor_butir(detail["question_no"].tolist(), detail["score_decimal"].tolist())
+        grafik_capaian_rubrik(detail.to_dict("records"))
         for row in detail.to_dict("records"):
             st.markdown(
                 kartu_butir_html(int(row["question_no"]), float(row["score_decimal"]), row),
@@ -2533,6 +2635,11 @@ def render_trial_result() -> None:
 
     st.markdown("### Rincian per soal")
     render_keterangan_rubrik()
+    grafik_skor_butir(
+        list(range(1, len(result["per_soal"]) + 1)),
+        [float(item["skor"]) for item in result["per_soal"]],
+    )
+    grafik_capaian_rubrik(result["per_soal"])
 
     for idx, item in enumerate(result["per_soal"], start=1):
         st.markdown(
@@ -2599,6 +2706,9 @@ def render_history(user: dict[str, Any]) -> None:
         hide_index=True,
     )
 
+    st.markdown("### Tren nilai")
+    grafik_tren_nilai(data)
+
     st.markdown("### Buka rincian")
     choices = {
         f"#{int(row['id'])} · {int(row['total_rounded'])}/100 · {row['created_at']}": int(row["id"])
@@ -2649,6 +2759,10 @@ def render_admin_dashboard() -> None:
         stat_card("Paket dinilai", str(n_attempts), "Seluruh akun")
     with d:
         stat_card("Rata-rata nilai", f"{avg_score:.1f}" if n_attempts else "—", "Skala 0–100")
+
+    if n_attempts:
+        st.markdown("### Sebaran nilai")
+        grafik_distribusi_nilai(attempts)
 
     st.markdown("### Aktivitas terbaru")
     if attempts.empty:
