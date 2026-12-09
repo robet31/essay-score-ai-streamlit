@@ -211,6 +211,12 @@ st.markdown(
     [data-testid="stVerticalBlock"] {
         gap: 0.7rem;
     }
+    /* Streamlit memberi margin-bottom -16px pada kontainer markdown. Kartu
+       yang tingginya 100% lalu menembus baris berikutnya dan terlihat
+       bertumpuk, jadi margin negatif itu dinolkan. */
+    [data-testid="stMarkdownContainer"] {
+        margin-bottom: 0 !important;
+    }
     h1, h2, h3, h4 {
         color: var(--navy);
         letter-spacing: -0.025em;
@@ -238,8 +244,8 @@ st.markdown(
     }
     .topline {
         border-bottom: 1px solid var(--line);
-        padding-bottom: 12px;
-        margin-bottom: 24px;
+        padding-bottom: 10px;
+        margin-bottom: 16px;
     }
     .eyebrow {
         display: inline-block;
@@ -676,8 +682,8 @@ st.markdown(
     }
     .footer-note {
         border-top: 1px solid var(--line);
-        margin-top: 44px;
-        padding-top: 18px;
+        margin-top: 28px;
+        padding-top: 16px;
         color: #8390a2;
         font-size: .78rem;
     }
@@ -749,6 +755,10 @@ st.markdown(
     .st-key-topbar div.stButton {
         display: flex;
         justify-content: center;
+        width: auto !important;
+    }
+    .st-key-topbar div.stButton > button {
+        width: auto !important;
     }
     /* Tautan selebar isinya dan merapat ke kanan; di layar sempit baris ini
        turun sendiri tanpa menumpuk satu tautan per baris. */
@@ -757,12 +767,19 @@ st.markdown(
         width: auto !important;
         min-width: 0 !important;
     }
+    /* Lebar minimum agar label navigasi tidak saling menimpa di desktop. */
+    @media (min-width: 701px) {
+        .st-key-topbar div[data-testid="stColumn"]:not(:first-child) {
+            min-width: 106px !important;
+        }
+    }
     .st-key-topbar div[data-testid="stColumn"]:first-child {
         margin-inline-end: auto;
     }
     .st-key-topbar div.stButton > button {
         min-height: 40px;
         padding: 0.3rem 0.9rem;
+        white-space: nowrap;
         border: 1px solid transparent !important;
         border-radius: 999px;
         background: transparent !important;
@@ -798,6 +815,7 @@ st.markdown(
         background: var(--paper);
         border: 1px solid var(--line);
         border-radius: var(--radius-lg);
+        padding: 1rem 1.1rem .35rem;
     }
     [data-testid="stMetric"] {
         background: white;
@@ -904,28 +922,85 @@ st.markdown(
         font-weight: 650;
         text-decoration: none;
     }
+    /* Kolom Streamlit tidak menumpuk sendiri. Tanpa batas min-width ini
+       label panjang dan tabel mendorong kolom tetangganya keluar layar. */
+    [data-testid="stColumn"],
+    [data-testid="stHorizontalBlock"] { min-width: 0; }
+    [data-testid="stColumn"] > div { min-width: 0; }
+    /* Ikon tautan di samping judul markdown mengganggu tampilan kecil. */
+    [data-testid="stMarkdownContainer"] h1 a,
+    [data-testid="stMarkdownContainer"] h2 a,
+    [data-testid="stMarkdownContainer"] h3 a,
+    [data-testid="stMarkdownContainer"] h4 a { display: none; }
+    [data-testid="stMetricLabel"] { font-size: .82rem; }
+    [data-testid="stMetricValue"] { font-size: 1.7rem; line-height: 1.2; }
+    [data-testid="stMetricDelta"] { display: none; }
     @media (max-width: 860px) {
         .hero-inner { grid-template-columns: 1fr; gap: 18px; }
         .hero-logo { max-width: 220px; }
     }
     @media (max-width: 700px) {
-        .hero { padding: 22px 18px; }
-        .block-container { padding-left: 1rem; padding-right: 1rem; }
-        .hero h1 { font-size: 1.85rem; }
+        .block-container {
+            padding-left: .9rem;
+            padding-right: .9rem;
+            padding-top: .9rem;
+        }
+        .hero { padding: 20px 16px; }
+        .hero h1 { font-size: 1.7rem; }
+        .hero p { font-size: .95rem; }
         .butir-card { padding: 14px; gap: 10px; }
         .author-card { padding: 14px; }
-        .intro-card { padding: 20px; }
+        .intro-card { padding: 18px; }
         /* Di ponsel nama merek disembunyikan agar navigasi tetap satu baris. */
         .brand-name { display: none; }
-        .st-key-topbar div[data-testid="stHorizontalBlock"] {
+        /* Semua baris kolom menumpuk menjadi satu kolom, kecuali navigasi atas
+           dan nomor soal yang memang harus tetap sebaris. */
+        [data-testid="stMain"] [data-testid="stHorizontalBlock"] {
+            flex-wrap: wrap !important;
+            gap: .5rem !important;
+        }
+        [data-testid="stMain"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+            flex: 1 1 100% !important;
+            width: 100% !important;
+        }
+        .st-key-qnav [data-testid="stHorizontalBlock"] {
             flex-wrap: nowrap !important;
-            gap: 0.15rem !important;
+            gap: .25rem !important;
+        }
+        /* Navigasi ponsel jadi dua baris: logo dan tombol keluar di atas,
+           tautan halaman di bawahnya. Tidak ada tautan yang keluar layar. */
+        .st-key-topbar [data-testid="stHorizontalBlock"] {
+            flex-wrap: wrap !important;
+            align-items: center !important;
+            gap: .25rem .3rem !important;
+        }
+        .stMain .st-key-topbar [data-testid="stColumn"] {
+            flex: 0 0 auto !important;
+            width: auto !important;
+            min-width: 0 !important;
+        }
+        .stMain .st-key-topbar [data-testid="stColumn"]:first-child {
+            margin-inline-end: auto;
+        }
+        .stMain .st-key-qnav [data-testid="stColumn"] {
+            flex: 1 1 0 !important;
+            width: auto !important;
         }
         .st-key-topbar div.stButton > button {
-            min-height: 36px;
-            padding: 0.25rem 0.5rem;
-            font-size: 0.8rem;
+            min-height: 34px;
+            padding: .2rem .5rem;
+            font-size: .78rem;
         }
+        .st-key-topbar div.stButton > button p { font-size: .78rem; }
+        .st-key-qnav div.stButton > button {
+            min-height: 36px;
+            padding: .2rem;
+            font-size: .82rem;
+        }
+        /* Tombol selebar kartu supaya mudah ditekan dan tidak berdesakan. */
+        div.stButton > button,
+        div.stDownloadButton > button { width: 100%; }
+        [data-testid="stMetric"] { padding: 12px 14px; }
     }
     </style>
     """,
@@ -1698,7 +1773,7 @@ def _render_topbar_row() -> None:
                 go("home")
     elif guest:
         with cols[-1]:
-            if st.button("Keluar uji coba", key="nav_guest_exit", use_container_width=True):
+            if st.button("Keluar", key="nav_guest_exit", use_container_width=True):
                 st.session_state.pop("guest", None)
                 st.session_state.pop("trial_result", None)
                 st.session_state.pop("guest_gate", None)
@@ -1719,7 +1794,7 @@ def render_footer() -> None:
             <strong>RUANG NILAI</strong> · PROTOTIPE PENELITIAN AUTOMATED ESSAY SCORING
             <br/>{AUTHOR["nama"]}{nim_text} · {AUTHOR["prodi"]}, {AUTHOR["fakultas"]}, {AUTHOR["kampus"]}
             <br/><a href="{AUTHOR["linkedin"]}" target="_blank" rel="noopener">LinkedIn</a> · Tugas Akhir 2026
-            <br/>Hasil sistem merupakan estimasi model dan perlu ditinjau oleh pendidik sebelum digunakan sebagai keputusan akhir.
+            <br/>Hasil sistem adalah estimasi model. Tinjau dulu sebelum dipakai sebagai keputusan akhir.
         </div>
         """,
         unsafe_allow_html=True,
@@ -1751,12 +1826,12 @@ def render_landing() -> None:
         <section class="hero">
             <div class="hero-inner">
                 <div class="hero-copy">
-                    <span class="eyebrow">Platform penelitian · Bahasa Indonesia</span>
-                    <h1>Penilaian esai yang lebih <span>terstruktur.</span></h1>
+                    <span class="eyebrow">Prototipe penelitian · Penilaian esai Bahasa Indonesia</span>
+                    <h1>Nilai esai Bahasa Indonesia secara <span>otomatis.</span></h1>
                     <p>
-                        Ruang Nilai mengimplementasikan penelitian Automated Essay Scoring
-                        untuk membantu menganalisis jawaban esai Bahasa Indonesia melalui
-                        model representasi teks dan regresi.
+                        Ruang Nilai memberi skor tiap jawaban esai pada empat aspek rubrik.
+                        Model dilatih dari 2.590 jawaban yang sudah dinilai guru. Setiap skor
+                        tampil dengan rentang perkiraan, jadi guru tetap bisa meninjaunya.
                     </p>
                 </div>
                 {brand_panel}
@@ -1784,27 +1859,27 @@ def render_landing() -> None:
                         <p class="intro-copy">
                             Dikembangkan oleh <strong>{AUTHOR["nama"]}</strong> sebagai Tugas Akhir
                             {AUTHOR["prodi"]}, {AUTHOR["fakultas"]}, {AUTHOR["kampus"]}. Aplikasi ini
-                            membantu penilaian jawaban esai siswa secara otomatis dengan mempertahankan
-                            ejaan, tanda baca, dan susunan kalimat asli.
+                            membantu guru memberi skor jawaban esai siswa. Ejaan, tanda baca, dan
+                            susunan kalimat asli siswa dipakai apa adanya.
                         </p>
                         {author_card_html()}
                     </div>
                     <ul class="intro-tags">
-                        <li>Metode: BGE-M3 + IndoELECTRA</li>
-                        <li>Model: S3 Hybrid + Ridge</li>
-                        <li>Output: Skor esai 0–10</li>
+                        <li>Embedding: BGE-M3 + IndoELECTRA</li>
+                        <li>Regresi: Ridge</li>
+                        <li>Keluaran: skor 0–10 per soal</li>
                     </ul>
                 </article>
                 <article class="intro-card">
                     <div>
-                        <div class="intro-kicker">Ringkasan Metode</div>
-                        <h2>Dari teks menjadi skor yang terukur</h2>
+                        <div class="intro-kicker">Ringkasan metode</div>
+                        <h2>Dua representasi teks, satu skor rubrik</h2>
                     </div>
                     <p class="intro-copy">
-                        Kombinasi dua representasi teks, <strong>BGE-M3</strong> dan
-                        <strong>IndoELECTRA</strong>, diekstraksi per jawaban lalu digabungkan dengan
-                        fitur bentuk, kemiripan kunci jawaban, dan identitas soal. Model Ridge
-                        Regression memprediksi empat dimensi rubrik sekaligus skor holistik.
+                        Setiap jawaban diubah menjadi dua vektor: <strong>BGE-M3</strong> dan
+                        <strong>IndoELECTRA</strong>. Model menambahkan fitur bentuk tulisan,
+                        kemiripan dengan kunci jawaban, dan nomor soal. Regresi Ridge memakai semua
+                        fitur itu untuk memprediksi empat aspek rubrik sekaligus skor tiap soal.
                     </p>
                     <div class="mini-stats">
                         <div class="mini-stat"><span>Jawaban</span><strong>{format_integer(DATASET_INFO["jawaban"])}</strong></div>
@@ -1825,12 +1900,12 @@ def render_landing() -> None:
             st.markdown(
                 """
                 <div class="section-kicker">Untuk guru</div>
-                <h3>Coba nilai satu paket esai tanpa membuat akun</h3>
+                <h3>Coba nilai 10 soal tanpa akun</h3>
                 <p class="subtle">
-                    Masuk sebagai penguji tamu, kerjakan 10 soal, lalu lihat skor tiap soal,
-                    empat dimensi rubrik, dan nilai total. Hasil uji coba tidak disimpan ke
-                    database. Saat ingin menyimpan, mengunduh, atau menilai siswa berikutnya,
-                    kamu akan diminta membuat akun terlebih dahulu.
+                    Masuk sebagai penguji tamu, lalu isi jawaban 10 soal. Halaman hasil
+                    menampilkan skor setiap soal, empat aspek rubrik, dan nilai total.
+                    Hasil uji coba tidak disimpan. Untuk menyimpan, mengunduh, atau menilai
+                    siswa berikutnya, Anda perlu akun.
                 </p>
                 """,
                 unsafe_allow_html=True,
@@ -1866,15 +1941,15 @@ def render_landing() -> None:
         stat_card("Dimensi rubrik", "4", "Isi, organisasi, bahasa, mekanik")
 
     st.markdown('<div class="section-kicker">Alur penggunaan</div>', unsafe_allow_html=True)
-    st.subheader("Dari jawaban hingga hasil penilaian")
+    st.subheader("Tiga langkah dari jawaban ke hasil penilaian")
     a, b, c = st.columns(3, gap="medium")
     with a:
         st.markdown(
             """
             <div class="surface">
                 <div class="step-number">01</div>
-                <h3>Masuk ke aplikasi</h3>
-                <p class="subtle">Pengguna masuk dengan akun masing-masing. Admin memiliki akses untuk memantau seluruh hasil.</p>
+                <h3>Masuk atau buat akun</h3>
+                <p class="subtle">Pengguna masuk dengan akun sendiri. Admin melihat seluruh hasil yang masuk.</p>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1884,8 +1959,8 @@ def render_landing() -> None:
             """
             <div class="surface">
                 <div class="step-number">02</div>
-                <h3>Kerjakan 10 soal</h3>
-                <p class="subtle">Pengguna membaca soal dan mengirimkan jawaban esai pada setiap nomor.</p>
+                <h3>Isi 10 soal</h3>
+                <p class="subtle">Satu soal tampil setiap kali. Jawaban tersimpan selama sesi dan bisa diperiksa sebelum dikirim.</p>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1896,26 +1971,25 @@ def render_landing() -> None:
             <div class="surface">
                 <div class="step-number">03</div>
                 <h3>Tinjau hasil</h3>
-                <p class="subtle">Sistem menampilkan skor per soal, empat dimensi rubrik, dan nilai total.</p>
+                <p class="subtle">Tiap soal mendapat skor 0–10 dan skor empat aspek rubrik. Nilai total dihitung dari 10 soal.</p>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
     st.markdown('<div class="section-kicker">Dasar model</div>', unsafe_allow_html=True)
-    st.subheader("Model dipilih dari hasil eksperimen, bukan dari tampilan aplikasi")
+    st.subheader("Mengapa S3 Hybrid yang dipakai")
     st.markdown(
         """
         <div class="surface">
             <p>
-                Model S3 Hybrid memperoleh QWK 0,7250 pada evaluasi tuned.
-                Nilai tersebut merupakan yang tertinggi di antara tiga skenario yang diuji.
-                Uji bootstrap menunjukkan S3 berbeda dari S2, tetapi belum menunjukkan
-                perbedaan yang meyakinkan terhadap S1 BGE-M3.
+                S3 Hybrid mendapat QWK 0,7250 pada evaluasi tuned. Nilai ini tertinggi di
+                antara tiga skenario yang diuji. Uji bootstrap menunjukkan S3 berbeda dari
+                S2, tetapi belum berbeda secara meyakinkan dari S1 BGE-M3.
             </p>
             <p class="subtle">
-                Karena itu, S3 digunakan sebagai paket model utama sesuai aturan pemilihan
-                pada notebook. Klaim keunggulannya tetap dibatasi oleh hasil uji statistik.
+                S3 dipakai sebagai model utama sesuai aturan pemilihan pada notebook.
+                Klaim keunggulannya dibatasi oleh hasil uji statistik tersebut.
             </p>
         </div>
         """,
@@ -1934,10 +2008,9 @@ def render_about() -> None:
     st.title("Automated Essay Scoring Bahasa Indonesia")
     st.markdown(
         """
-        Penelitian ini mengembangkan pendekatan penilaian esai otomatis dengan
-        membandingkan tiga skenario representasi teks: BGE-M3, IndoELECTRA, dan
-        gabungan keduanya. Model menggunakan Ridge Regression untuk memprediksi
-        empat dimensi rubrik sekaligus skor esai.
+        Penelitian ini membandingkan tiga cara merepresentasikan teks esai: BGE-M3,
+        IndoELECTRA, dan gabungan keduanya. Regresi Ridge memprediksi empat aspek
+        rubrik sekaligus skor esai.
         """
     )
 
@@ -2064,13 +2137,13 @@ def render_login() -> None:
         if st.button("Buat akun pengguna", use_container_width=True):
             go("register")
     with c2:
-        st.caption("Akun admin dibuat otomatis dari .streamlit/secrets.toml. Kata sandi bawaan bisa diganti dari berkas tersebut.")
+        st.caption("Akun admin dibuat dari .streamlit/secrets.toml. Kata sandinya bisa diganti di berkas itu.")
 
 
 def render_register() -> None:
     st.markdown('<div class="section-kicker">Pendaftaran</div>', unsafe_allow_html=True)
     st.title("Buat akun pengguna")
-    st.markdown('<p class="subtle">Pendaftaran mandiri hanya memberikan hak akses sebagai pengguna.</p>', unsafe_allow_html=True)
+    st.markdown('<p class="subtle">Pendaftaran mandiri hanya memberi akses sebagai pengguna.</p>', unsafe_allow_html=True)
 
     with st.form("register_form", clear_on_submit=True):
         full_name = st.text_input("Nama lengkap")
@@ -2099,7 +2172,7 @@ def render_user_dashboard(user: dict[str, Any]) -> None:
     st.markdown('<div class="section-kicker">Ruang pengguna</div>', unsafe_allow_html=True)
     st.title(f"Selamat datang, {user['full_name']}")
     st.markdown(
-        '<p class="subtle">Kelola pengerjaan esai dan tinjau hasil penilaian yang tersimpan pada akun ini.</p>',
+        '<p class="subtle">Lihat pengerjaan esai dan hasil penilaian yang tersimpan di akun ini.</p>',
         unsafe_allow_html=True,
     )
 
@@ -2124,8 +2197,8 @@ def render_user_dashboard(user: dict[str, Any]) -> None:
             <div class="surface">
                 <h3>Kerjakan satu paket esai</h3>
                 <p class="subtle">
-                    Isi jawaban untuk sepuluh soal. Setelah dikirim, sistem akan
-                    memproses jawaban dan menampilkan skor setiap soal serta nilai total.
+                    Isi jawaban sepuluh soal, lalu kirim. Sistem menilai setiap jawaban
+                    dan menampilkan skor tiap soal beserta nilai total.
                 </p>
             </div>
             """,
@@ -2136,8 +2209,8 @@ def render_user_dashboard(user: dict[str, Any]) -> None:
     with right:
         st.markdown("### Catatan")
         st.info(
-            "Tuliskan jawaban dengan bahasa sendiri. Pastikan setiap jawaban sesuai "
-            "dengan pertanyaan. Skor otomatis tetap perlu ditinjau oleh pendidik."
+            "Tulis jawaban dengan bahasa sendiri dan sesuai pertanyaan. "
+            "Skor otomatis tetap perlu ditinjau guru."
         )
 
     if total_attempts:
@@ -2162,13 +2235,13 @@ def render_assessment(user: dict[str, Any]) -> None:
     st.markdown('<div class="section-kicker">Lembar jawaban</div>', unsafe_allow_html=True)
     st.title("Penilaian esai")
     st.markdown(
-        '<p class="subtle">Kerjakan satu soal pada satu waktu. Jawaban tersimpan selama sesi dan dapat diperiksa sebelum dikirim.</p>',
+        '<p class="subtle">Isi satu soal setiap kali. Jawaban disimpan selama sesi dan bisa diperiksa sebelum dikirim.</p>',
         unsafe_allow_html=True,
     )
     if st.session_state.get("guest"):
         st.info(
-            "Mode uji coba guru: hasil tidak disimpan ke database. "
-            "Untuk menyimpan, mengunduh, atau menilai siswa berikutnya, kamu perlu akun."
+            "Mode uji coba guru: hasil tidak disimpan. "
+            "Untuk menyimpan, mengunduh, atau menilai siswa berikutnya, Anda perlu akun."
         )
 
     paket, encoder, aes, error = load_model_bundle(str(MODEL_PATH), str(INFERENCE_PATH))
@@ -2192,7 +2265,7 @@ def render_assessment(user: dict[str, Any]) -> None:
     siapkan_model_latar(paket, encoder)
     st.markdown(status_model_html(paket), unsafe_allow_html=True)
     st.caption(
-        "Kamu bisa langsung mengisi jawaban. Mesin penilaian disiapkan di latar belakang; "
+        "Anda bisa langsung mengisi jawaban. Mesin penilaian disiapkan di latar belakang: "
         "pemuatan pertama mengunduh bobot model (± 2,7 GB) dan bisa memakan beberapa menit. "
         "Setelah itu penilaian berjalan cepat."
     )
@@ -2209,22 +2282,24 @@ def render_assessment(user: dict[str, Any]) -> None:
 
     st.progress(answered_count / total_soal, text=f"{answered_count} dari {total_soal} soal sudah diisi")
     st.markdown("#### Navigasi soal")
-    for row_start in (1, 6):
-        cols = st.columns(5, gap="small")
-        for offset, col in enumerate(cols):
-            qno = row_start + offset
-            with col:
-                is_answered = bool(str(draft_answers.get(qno, "")).strip())
-                label = ("✓ " if is_answered else "○ ") + str(qno)
-                if st.button(
-                    label,
-                    key=f"assessment_jump_{qno}",
-                    type="primary" if qno == current else "secondary",
-                    use_container_width=True,
-                ):
-                    draft_answers[current] = st.session_state.get(f"answer_{current}", "")
-                    st.session_state["assessment_question"] = qno
-                    st.rerun()
+    # Kontainer berkunci: nomor soal tetap lima per baris di layar ponsel.
+    with st.container(key="qnav"):
+        for row_start in (1, 6):
+            cols = st.columns(5, gap="small")
+            for offset, col in enumerate(cols):
+                qno = row_start + offset
+                with col:
+                    is_answered = bool(str(draft_answers.get(qno, "")).strip())
+                    label = ("✓ " if is_answered else "○ ") + str(qno)
+                    if st.button(
+                        label,
+                        key=f"assessment_jump_{qno}",
+                        type="primary" if qno == current else "secondary",
+                        use_container_width=True,
+                    ):
+                        draft_answers[current] = st.session_state.get(f"answer_{current}", "")
+                        st.session_state["assessment_question"] = qno
+                        st.rerun()
 
     with st.container(border=True):
         st.markdown(f'<div class="section-kicker">Soal {current} dari {total_soal}</div>', unsafe_allow_html=True)
@@ -2232,9 +2307,9 @@ def render_assessment(user: dict[str, Any]) -> None:
         st.text_area(
             "Jawaban Anda",
             key=f"answer_{current}",
-            height=260,
-            placeholder="Tuliskan jawaban esai Anda secara jelas dan lengkap...",
-            help="Jawaban akan diproses oleh model Automated Essay Scoring setelah seluruh soal selesai.",
+            height=240,
+            placeholder="Tulis jawaban esai Anda di sini.",
+            help="Model menilai jawaban setelah kesepuluh soal selesai diisi.",
             on_change=lambda q=current: st.session_state["draft_answers"].__setitem__(q, st.session_state.get(f"answer_{q}", "")),
         )
 
@@ -2406,9 +2481,9 @@ def render_attempt_result(attempt_id: int, viewer: dict[str, Any]) -> None:
         )
 
     st.info(
-        "Skor merupakan prediksi model berdasarkan pola data penelitian, jadi tampil sebagai "
-        "perkiraan dengan rentang (contoh 91,2 ± 2,7), bukan nilai pasti. Gunakan hasil ini "
-        "sebagai bahan bantu evaluasi, bukan sebagai satu-satunya dasar keputusan akademik."
+        "Skor ini prediksi model, bukan nilai pasti. Rentang di atas menunjukkan besar galat "
+        "model pada data evaluasi (contoh 91,2 ± 2,7). Pakai hasil ini sebagai bahan "
+        "pertimbangan, bukan sebagai satu-satunya dasar keputusan akademik."
     )
 
     c1, c2 = st.columns(2)
@@ -2438,7 +2513,7 @@ def render_trial_result() -> None:
     st.markdown('<div class="section-kicker">Hasil uji coba</div>', unsafe_allow_html=True)
     st.title("Hasil penilaian uji coba")
     st.info(
-        "Hasil ini hanya ditampilkan pada sesi ini dan belum disimpan ke database. "
+        "Hasil ini hanya ada di sesi ini dan belum disimpan. "
         "Buat akun jika Anda ingin menyimpan dan mengunduh hasil."
     )
 
