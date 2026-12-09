@@ -37,6 +37,13 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 BASE_DIR = Path(__file__).resolve().parent
 APP_ICON = BASE_DIR / "assets" / "logo_ruang_nilai_ikon.png"
 
+# Streamlit Community Cloud menaruh aplikasi di /mount/src dan hanya memberi
+# CPU/RAM terbatas. Di sana pemuatan dua encoder sekaligus membuat CPU cepat
+# jenuh (aplikasi bisa di-throttle), jadi mode ringan dinyalakan otomatis.
+IS_CLOUD = Path("/mount/src").exists()
+os.environ.setdefault("AES_TORCH_THREADS", "1" if IS_CLOUD else "2")
+os.environ.setdefault("AES_WARMUP_MODELS", "0" if IS_CLOUD else "1")
+
 st.set_page_config(
     page_title="Ruang Nilai | Automated Essay Scoring",
     page_icon=str(APP_ICON) if APP_ICON.exists() else "R",
@@ -1624,7 +1631,7 @@ def _load_model_bundle_cached(model_path: str, inference_path: str, model_mtime_
     if len(paket.get("soal_teks", [])) != 10:
         raise ValueError("Paket model tidak memuat 10 soal sesuai rancangan aplikasi.")
 
-    encoder = aes.buat_encoder(paket, batch_size=16)
+    encoder = aes.buat_encoder(paket, batch_size=8 if IS_CLOUD else 16)
     return paket, encoder, aes
 
 
