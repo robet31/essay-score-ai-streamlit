@@ -687,16 +687,195 @@ st.markdown(
         line-height: 1.2;
         letter-spacing: -.03em;
     }
-    .footer-note {
-        border-top: 1px solid var(--line);
-        margin-top: 28px;
-        padding-top: 16px;
-        color: #8390a2;
+    /* Merek di kiri atas tampil sebagai tombol: klik logo atau teks = kembali ke beranda. */
+    .st-key-nav_brand button {
+        background: transparent !important;
+        border: 1px solid transparent !important;
+        box-shadow: none !important;
+        color: var(--navy) !important;
+        padding: 4px 8px 4px 2px !important;
+        min-height: 0 !important;
+        border-radius: 10px;
+        justify-content: flex-start;
+        gap: 10px;
+    }
+    .st-key-nav_brand button::before {
+        content: "";
+        width: 30px;
+        height: 30px;
+        flex: 0 0 30px;
+        background: url("app/static/logo_ruang_nilai_ikon.png") center / contain no-repeat;
+    }
+    .st-key-nav_brand button p {
+        font-size: 1.05rem !important;
+        font-weight: 800 !important;
+        letter-spacing: -.02em;
+        color: inherit;
+    }
+    .st-key-nav_brand button:hover {
+        background: #eef3fa !important;
+        border-color: var(--line) !important;
+        color: var(--blue-dark) !important;
+    }
+    .st-key-nav_trial button {
+        border-radius: 999px !important;
+    }
+    /* Komponen halaman Tentang */
+    .about-lead {
+        font-size: 1.02rem;
+        line-height: 1.75;
+        color: #42526a;
+        max-width: 70ch;
+        margin-bottom: 6px;
+    }
+    .about-lead strong { color: var(--navy); }
+    .step-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 14px;
+    }
+    .step {
+        background: #ffffff;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-md);
+        padding: 18px 20px;
+    }
+    .step-no {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        background: #e8f0fb;
+        color: var(--blue-dark);
+        font-size: .82rem;
+        font-weight: 800;
+        margin-bottom: 10px;
+    }
+    .step h4 {
+        margin: 0 0 6px;
+        font-size: .98rem;
+        color: var(--navy);
+    }
+    .step p {
+        margin: 0;
+        color: #5c6b80;
+        font-size: .88rem;
+        line-height: 1.6;
+    }
+    .bar-list {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        margin: 4px 0 2px;
+    }
+    .bar-meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12px;
+        font-size: .88rem;
+        color: #42526a;
+        margin-bottom: 7px;
+    }
+    .bar-meta strong {
+        color: var(--navy);
+        font-size: .95rem;
+        font-variant-numeric: tabular-nums;
+    }
+    .bar-track {
+        height: 10px;
+        border-radius: 999px;
+        background: #e9eef6;
+        overflow: hidden;
+    }
+    .bar-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #4f9bd9, #315f9f);
+    }
+    .bar-fill.dim { background: #b9cee6; }
+    .bar-note {
+        margin-top: 6px;
+        color: #7a8799;
         font-size: .78rem;
     }
+    .tag-best {
+        display: inline-block;
+        margin-left: 7px;
+        padding: 1px 8px;
+        border-radius: 999px;
+        background: #e8f0fb;
+        color: var(--blue-dark);
+        font-size: .68rem;
+        font-weight: 700;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+    }
+    .callout {
+        background: #ffffff;
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--blue);
+        border-radius: 4px 12px 12px 4px;
+        padding: 16px 20px;
+    }
+    .callout p {
+        margin: 0 0 8px;
+        color: #42526a;
+        font-size: .9rem;
+        line-height: 1.65;
+    }
+    .callout p:last-child { margin-bottom: 0; }
+    .callout strong { color: var(--navy); }
+    /* Footer dua kolom: identitas di kiri, keterangan di kanan. */
+    .footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 14px 36px;
+        border-top: 1px solid var(--line);
+        margin-top: 34px;
+        padding-top: 18px;
+    }
+    .footer-brand {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 210px;
+    }
+    .footer-brand strong {
+        color: var(--navy);
+        font-size: .84rem;
+        font-weight: 800;
+        letter-spacing: .08em;
+        text-transform: uppercase;
+    }
+    .footer-brand span {
+        color: #8592a4;
+        font-size: .78rem;
+    }
+    .footer-meta {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        max-width: 460px;
+        color: #8592a4;
+        font-size: .78rem;
+        line-height: 1.5;
+    }
+    .footer-meta a {
+        color: var(--blue-dark);
+        text-decoration: none;
+        border-bottom: 1px solid #cfdcec;
+    }
+    .footer-meta a:hover { color: var(--blue); }
+    .footer-disclaimer { color: #6f7d90; }
     .footer-build {
         display: inline-block;
-        margin-top: 6px;
+        align-self: flex-start;
+        margin-top: 4px;
         padding: 2px 8px;
         border-radius: 999px;
         border: 1px solid var(--line);
@@ -1825,14 +2004,7 @@ def render_topbar() -> None:
 def _render_topbar_row() -> None:
     user = current_user()
     guest = bool(st.session_state.get("guest", False))
-    if user is None and guest:
-        nav_items = [
-            ("Tentang", "about"),
-            ("Uji coba", "assessment"),
-            ("Masuk", "login"),
-            ("Daftar", "register"),
-        ]
-    elif user is None:
+    if user is None:
         nav_items = [
             ("Tentang", "about"),
             ("Masuk", "login"),
@@ -1853,18 +2025,16 @@ def _render_topbar_row() -> None:
             ("Profil", "profile"),
         ]
 
-    cols = st.columns([2.3] + [1] * len(nav_items) + ([1.25] if user or guest else []))
+    show_trial = user is None
+    cols = st.columns(
+        [2.3]
+        + [1] * len(nav_items)
+        + ([1.5] if show_trial else [])
+        + ([1.15] if user or guest else [])
+    )
     with cols[0]:
-        logo_uri = _asset_data_uri("logo_ruang_nilai_ikon.png")
-        logo_html = (
-            f'<img class="brand-logo" src="{logo_uri}" alt="Logo Ruang Nilai">'
-            if logo_uri
-            else '<span class="brand-name">RN</span>'
-        )
-        st.markdown(
-            f'<div class="brand">{logo_html}<span class="brand-name">Ruang Nilai</span></div>',
-            unsafe_allow_html=True,
-        )
+        if st.button("Ruang Nilai", key="nav_brand", use_container_width=True):
+            go("home")
 
     for idx, (label, page) in enumerate(nav_items, start=1):
         with cols[idx]:
@@ -1875,6 +2045,16 @@ def _render_topbar_row() -> None:
                 type="primary" if active else "secondary",
             ):
                 go(page)
+
+    if show_trial:
+        with cols[1 + len(nav_items)]:
+            if st.button(
+                "Coba sekarang",
+                key="nav_trial",
+                type="primary",
+                use_container_width=True,
+            ):
+                start_guest_trial()
 
     if user:
         with cols[-1]:
@@ -1901,12 +2081,18 @@ def render_footer() -> None:
     nim_text = f" · NIM {AUTHOR['nim']}" if AUTHOR["nim"] else ""
     st.markdown(
         f"""
-        <div class="footer-note">
-            <strong>RUANG NILAI</strong> · PROTOTIPE PENELITIAN AUTOMATED ESSAY SCORING
-            <br/>{AUTHOR["nama"]}{nim_text} · {AUTHOR["prodi"]}, {AUTHOR["fakultas"]}, {AUTHOR["kampus"]}
-            <br/><a href="{AUTHOR["linkedin"]}" target="_blank" rel="noopener">LinkedIn</a> · Tugas Akhir 2026
-            <br/>Hasil sistem adalah estimasi model. Tinjau dulu sebelum dipakai sebagai keputusan akhir.
-            <br/><span class="footer-build">Build {APP_BUILD}</span>
+        <div class="footer">
+            <div class="footer-brand">
+                <strong>Ruang Nilai</strong>
+                <span>Prototipe penelitian penilaian esai otomatis</span>
+                <span class="footer-build">Build {APP_BUILD}</span>
+            </div>
+            <div class="footer-meta">
+                <span>{AUTHOR["nama"]}{nim_text}</span>
+                <span>{AUTHOR["prodi"]} · {AUTHOR["fakultas"]} · {AUTHOR["kampus"]}</span>
+                <span class="footer-disclaimer">Skor dari sistem adalah estimasi model. Guru tetap perlu meninjau sebelum dipakai sebagai keputusan akhir.</span>
+                <span><a href="{AUTHOR["linkedin"]}" target="_blank" rel="noopener">LinkedIn</a> · Tugas Akhir 2026</span>
+            </div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -2115,71 +2301,111 @@ def render_landing() -> None:
         )
 
 
+def batang_sederhana(items: list[dict[str, Any]], nilai_max: float, keterangan: str = "") -> None:
+    """Batang horizontal sederhana tanpa library grafik, aman untuk nilai 0..nilai_max."""
+    baris = []
+    for item in items:
+        nilai = float(item.get("nilai", 0) or 0)
+        porsi = 0.0 if nilai_max <= 0 else max(0.0, min(100.0, 100.0 * nilai / nilai_max))
+        kelas = "bar-fill" if item.get("sorot") else "bar-fill dim"
+        tag = '<span class="tag-best">Dipakai</span>' if item.get("sorot") else ""
+        catatan = f'<div class="bar-note">{item["catatan"]}</div>' if item.get("catatan") else ""
+        baris.append(
+            f'<div class="bar-row">'
+            f'<div class="bar-meta"><span>{item["label"]}{tag}</span>'
+            f'<strong>{item.get("tampilan", "")}</strong></div>'
+            f'<div class="bar-track"><div class="{kelas}" style="width:{porsi:.1f}%"></div></div>'
+            f"{catatan}</div>"
+        )
+    st.markdown(f'<div class="bar-list">{"".join(baris)}</div>', unsafe_allow_html=True)
+    if keterangan:
+        st.caption(keterangan)
+
+
 def render_about() -> None:
     st.markdown('<div class="section-kicker">Tentang penelitian</div>', unsafe_allow_html=True)
-    st.title("Automated Essay Scoring Bahasa Indonesia")
+    st.title("Bagaimana Ruang Nilai memberi nilai esai")
+    st.markdown(
+        '<p class="about-lead">Aplikasi ini membaca jawaban esai siswa, lalu menebak skor tiap aspek '
+        "rubrik dan nilai totalnya. Modelnya belajar dari <strong>2.590 jawaban</strong> yang sudah "
+        "dinilai guru, jadi cara kerjanya meniru pola penilaian guru — bukan menilai berdasarkan "
+        "panjang tulisan saja. Di halaman ini kamu bisa melihat cara kerjanya, model mana yang "
+        "dipakai, dan seberapa jauh hasilnya bisa dipercaya.</p>",
+        unsafe_allow_html=True,
+    )
+
+    st.markdown("### Tiga langkah dari jawaban ke nilai")
     st.markdown(
         """
-        Penelitian ini membandingkan tiga cara merepresentasikan teks esai: BGE-M3,
-        IndoELECTRA, dan gabungan keduanya. Regresi Ridge memprediksi empat aspek
-        rubrik sekaligus skor esai.
-        """
+        <div class="step-grid">
+            <div class="step">
+                <div class="step-no">1</div>
+                <h4>Teks diubah jadi angka</h4>
+                <p>Dua model bahasa, BGE-M3 dan IndoELECTRA, membaca setiap jawaban dan
+                mengubahnya menjadi deretan angka yang mewakili makna kalimat.</p>
+            </div>
+            <div class="step">
+                <div class="step-no">2</div>
+                <h4>Dibandingkan dengan kunci jawaban</h4>
+                <p>Sistem menambahkan petunjuk sederhana: panjang tulisan, jumlah kata, dan
+                seberapa dekat isi jawaban dengan kunci jawaban soal tersebut.</p>
+            </div>
+            <div class="step">
+                <div class="step-no">3</div>
+                <h4>Model memberi skor</h4>
+                <p>Ridge Regression memakai semua angka itu untuk menebak Isi (0–4),
+                Organisasi, Tata Bahasa, dan Mekanik (0–2), lalu menjumlahkannya menjadi 0–100.</p>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
-    st.markdown("### Rancangan model")
-    left, right = st.columns([1, 1], gap="large")
-    with left:
-        st.markdown(
-            """
-            <div class="surface">
-                <h3>Masukan model</h3>
-                <ul>
-                    <li>Teks jawaban peserta.</li>
-                    <li>Embedding jawaban dari BGE-M3 dan IndoELECTRA.</li>
-                    <li>Fitur bentuk tulisan.</li>
-                    <li>Kecocokan kata dengan kunci jawaban.</li>
-                    <li>Identitas nomor soal dan kemiripan jawaban–kunci.</li>
-                </ul>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    with right:
-        st.markdown(
-            """
-            <div class="surface">
-                <h3>Keluaran model</h3>
-                <ul>
-                    <li>Skor Isi (0–4).</li>
-                    <li>Skor Organisasi (0–2).</li>
-                    <li>Skor Tata Bahasa (0–2).</li>
-                    <li>Skor Mekanik (0–2).</li>
-                    <li>Skor esai (0–10) dan total 10 soal (0–100).</li>
-                </ul>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-    st.markdown("### Perbandingan hasil validasi silang")
-    comparison = pd.DataFrame(
+    st.markdown("### Tiga model yang diuji, satu yang dipakai")
+    st.markdown(
+        '<p class="subtle">Semakin dekat batang ke kanan, semakin sering model sepakat dengan '
+        "penilaian guru. Skala 0 sampai 1; nilai 0,6 ke atas sudah tergolong baik untuk penilaian esai.</p>",
+        unsafe_allow_html=True,
+    )
+    nama_pendek = {"S1 BGE-M3": "BGE-M3", "S2 IndoELECTRA": "IndoELECTRA", "S3 Hybrid": "Gabungan keduanya"}
+    batang_sederhana(
         [
-            {"Skenario": nama, **{kunci: metrik[kunci] for kunci in ("QWK", "AC2_q", "AC2_l", "MAE", "RMSE", "Pearson")}}
+            {
+                "label": nama_pendek.get(nama, nama),
+                "nilai": metrik["QWK"],
+                "tampilan": f'{metrik["QWK"]:.3f}',
+                "sorot": nama == "S3 Hybrid",
+                "catatan": "Hanya BGE-M3" if nama == "S1 BGE-M3" else (
+                    "Hanya IndoELECTRA" if nama == "S2 IndoELECTRA" else "Dua model digabung — versi yang dipakai aplikasi"
+                ),
+            }
             for nama, metrik in STATIC_MODEL_RESULTS.items()
-        ]
+        ],
+        1.0,
+        "Ukuran: Quadratic Weighted Kappa (QWK). 1 berarti selalu sama dengan guru, 0 berarti sama acaknya dengan tebakan.",
     )
-    st.dataframe(
-        comparison.style.format({kunci: "{:.4f}" for kunci in ("QWK", "AC2_q", "AC2_l", "MAE", "RMSE", "Pearson")}),
-        use_container_width=True,
-        hide_index=True,
-    )
-    st.caption(
-        f"Sumber: {MODEL_GITHUB_REPO}/{METRIC_RUN}/hasil_pemilihan_model.csv "
-        "(QWK tuned, validasi silang bersarang 5 outer × 5 inner)."
-    )
-    grafik_bandingkan_model()
 
-    st.markdown("### Dataset penelitian")
+    st.markdown("### Seberapa sering meleset dari nilai guru")
+    st.markdown(
+        '<p class="subtle">Batang yang lebih pendek berarti tebakan model lebih rapat ke nilai guru. '
+        "Angka di kanan adalah rata-rata selisih skor, pada skala 0–10 per soal.</p>",
+        unsafe_allow_html=True,
+    )
+    batang_sederhana(
+        [
+            {
+                "label": nama_pendek.get(nama, nama),
+                "nilai": metrik["MAE"],
+                "tampilan": f'{metrik["MAE"]:.3f} poin',
+                "sorot": nama == "S3 Hybrid",
+            }
+            for nama, metrik in STATIC_MODEL_RESULTS.items()
+        ],
+        0.7,
+        "Ukuran: Mean Absolute Error (MAE). Selisih 0,62 poin artinya tebakan model biasanya bergeser sekitar 0,6 poin dari nilai guru.",
+    )
+
+    st.markdown("### Data yang dipakai untuk belajar")
     dataset_cols = st.columns(4)
     with dataset_cols[0]:
         stat_card("Paket jawaban", format_integer(DATASET_INFO["peserta"]), "Satu paket = 10 soal")
@@ -2187,40 +2413,72 @@ def render_about() -> None:
         stat_card(
             "Jawaban berlabel",
             format_integer(DATASET_INFO["jawaban"]),
-            f'{DATASET_INFO["peserta"]} × {DATASET_INFO["soal"]} soal',
+            f'{DATASET_INFO["peserta"]} peserta × {DATASET_INFO["soal"]} soal',
         )
     with dataset_cols[2]:
         stat_card("Rata-rata nilai", format_number(DATASET_INFO["rata_rata"], 2), "Median 94 dari 100")
     with dataset_cols[3]:
-        stat_card("Skor 9–10", format_number(DATASET_INFO["skor_9_10"], 1, "%"), "Dominasi distribusi skor")
-    st.dataframe(
-        pd.DataFrame(
-            [{"Sekolah": nama, "Peserta": jumlah} for nama, jumlah in DATASET_INFO["sekolah"].items()]
-            + [{"Sekolah": "Total", "Peserta": DATASET_INFO["peserta"]}]
-        ),
-        use_container_width=True,
-        hide_index=True,
-    )
-    st.caption(
-        "Sumber: dataset/dataset-essai-scoring-2026-11-28.xlsx, sheet Dataset Gabungan "
-        "pada repository penelitian. Skor per butir 0–10; nilai total 0–100."
+        stat_card("Skor 9–10", format_number(DATASET_INFO["skor_9_10"], 1, "%"), "Bagian terbesar distribusi")
+
+    batang_sederhana(
+        [
+            {
+                "label": nama,
+                "nilai": jumlah,
+                "tampilan": f"{format_integer(jumlah)} peserta",
+            }
+            for nama, jumlah in DATASET_INFO["sekolah"].items()
+        ],
+        max(DATASET_INFO["sekolah"].values()),
+        "Tiga sekolah menyumbang seluruh data penelitian. Jumlah peserta tidak seimbang, jadi hasil untuk sekolah kecil perlu dibaca hati-hati.",
     )
 
-    st.markdown("### Batas interpretasi")
-    st.info(
-        "QWK menjadi metrik utama. Gwet AC2 dilaporkan sebagai metrik pendamping karena "
-        "nilai AC2 pada data dengan distribusi skor yang timpang juga tinggi pada baseline naif. "
-        "Hasil aplikasi adalah estimasi model, bukan pengganti penilaian dan pertimbangan guru."
-    )
+    st.markdown("### Yang perlu diingat sebelum memakai hasilnya")
     st.markdown(
         """
-        **Keterbatasan yang perlu diperhatikan**
-        - Distribusi skor penelitian didominasi nilai 9–10.
-        - QWK pada dimensi Isi dan Organisasi lebih rendah daripada QWK skor total.
-        - Evaluasi menggunakan satu seed dan belum membuktikan generalisasi ke soal atau sekolah baru.
-        - Pengujian kalimat negasi menunjukkan model masih memiliki keterbatasan dalam menangkap perubahan makna.
-        """
+        <div class="callout">
+            <p><strong>Skor ini perkiraan, bukan keputusan final.</strong> Model menebak dari pola,
+            jadi tetap perlu ditinjau guru sebelum dipakai untuk nilai rapor.</p>
+            <p><strong>Model lebih terbiasa pada esai bernilai tinggi.</strong> Sebagian besar data
+            penelitian bernilai 9–10, sehingga tebakan untuk esai bernilai rendah kurang terlatih.</p>
+            <p><strong>Aspek Isi dan Organisasi paling sulit ditebak.</strong> Kesepakatan model dengan
+            guru pada dua aspek ini lebih rendah daripada pada nilai total.</p>
+            <p><strong>Baru diuji pada satu set data.</strong> Belum terbukti untuk soal, sekolah, atau
+            gaya menulis yang berbeda.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
+
+    with st.expander("Detail teknis dan angka lengkap"):
+        st.markdown("#### Perbandingan tiga skenario")
+        comparison = pd.DataFrame(
+            [
+                {"Skenario": nama, **{kunci: metrik[kunci] for kunci in ("QWK", "AC2_q", "AC2_l", "MAE", "RMSE", "Pearson")}}
+                for nama, metrik in STATIC_MODEL_RESULTS.items()
+            ]
+        )
+        st.dataframe(
+            comparison.style.format({kunci: "{:.4f}" for kunci in ("QWK", "AC2_q", "AC2_l", "MAE", "RMSE", "Pearson")}),
+            use_container_width=True,
+            hide_index=True,
+        )
+        st.caption(
+            f"Sumber: {MODEL_GITHUB_REPO}/{METRIC_RUN}/hasil_pemilihan_model.csv "
+            "(QWK tuned, validasi silang bersarang 5 outer × 5 inner)."
+        )
+        grafik_bandingkan_model()
+        st.markdown(
+            """
+            **Catatan metodologi**
+            - QWK menjadi metrik utama; Gwet AC2 dilaporkan sebagai pendamping karena pada data
+              dengan distribusi timpang AC2 juga tinggi pada baseline naif.
+            - Evaluasi memakai satu seed dan belum membuktikan generalisasi ke soal atau sekolah baru.
+            - Uji kalimat negasi menunjukkan model masih terbatas menangkap perubahan makna.
+            - Nilai total 0–100 berasal dari 10 soal, masing-masing 0–10.
+            """
+        )
+
 
 
 def render_login() -> None:
@@ -3038,7 +3296,7 @@ if guest and page not in {"home", "about", "login", "register", "assessment", "a
 elif user is None and page not in {"home", "about", "login", "register"} and not guest:
     page = "login"
     st.session_state["page"] = page
-elif user is not None and page in {"home", "about", "login", "register"}:
+elif user is not None and page in {"login", "register"}:
     page = "admin_dashboard" if user["role"] == "admin" else "dashboard"
     st.session_state["page"] = page
 elif user is not None and user["role"] == "user" and page.startswith("admin_"):
