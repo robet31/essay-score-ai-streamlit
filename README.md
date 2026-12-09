@@ -117,3 +117,38 @@ Cakupan pengujian:
 Pengujian alur memakai `streamlit.testing.v1.AppTest` sehingga tidak memerlukan browser. Prediksi dengan encoder BGE-M3/IndoELECTRA asli tetap membutuhkan unduhan model dari Hugging Face dan tidak dijalankan pada pengujian otomatis.
 
 Selain itu, pengujian langsung terhadap `model_terbaik.pkl` asli dan encoder Hugging Face telah dilakukan (validasi paket S3 Hybrid + prediksi 10 soal) dan lolos. Mekanisme unduh otomatis dari GitHub juga tetap tersedia sebagai cadangan.
+
+## Menjalankan aplikasi
+
+Berkas minimal yang dibutuhkan:
+
+- `app.py` — antarmuka Streamlit.
+- `inferensi_aes.py` — modul inferensi.
+- `requirements.txt` — dependensi Python.
+- `.streamlit/config.toml` — tema dan konfigurasi server.
+- `.streamlit/secrets.toml` — opsional, kredensial admin (jangan di-commit).
+- `model_terbaik.pkl` — opsional, otomatis diunduh dari repository penelitian bila tidak ada.
+
+```bash
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+## Deploy ke Streamlit Community Cloud
+
+1. Buka tautan deploy satu klik: https://share.streamlit.io/deploy?repository=https://github.com/robet31/essay-score-ai-streamlit&branch=main&mainModule=app.py
+2. Masuk dengan akun GitHub `robet31`, pilih repository `essay-score-ai-streamlit`, branch `main`, dan main file `app.py`.
+3. Pada **Advanced settings → Secrets**, isi:
+
+```toml
+[auth]
+admin_username = "admin"
+admin_password = "GANTI_KATA_SANDI_KUAT"
+admin_name = "Administrator"
+```
+
+4. Deploy. Model `model_terbaik.pkl` diunduh otomatis dari repository `robet31/Project-Hybrid-AES`; encoder BGE-M3 dan IndoELECTRA (sekitar 2,7 GB) diunduh saat inferensi pertama. Pastikan kuota memori paket gratis mencukupi; bila tidak, gunakan paket berbayar atau server sendiri.
+
+## Tangkapan layar alur
+
+Folder `screenshots/` memuat hasil pengujian tiap alur: `public_*` (landing, tentang, masuk, daftar), `guest_*` (uji coba tanpa akun), `user_*` (pengguna terdaftar), dan `admin_*` (panel admin).
