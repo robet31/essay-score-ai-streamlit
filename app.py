@@ -59,6 +59,8 @@ def _asset_data_uri(nama: str) -> str:
         return ""
     return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
 
+APP_BUILD = os.getenv("AES_APP_BUILD", "v3-uji-coba-grafik").strip()
+
 # Identitas penulis skripsi. NIM opsional: isi AES_AUTHOR_NIM atau variabel
 # AUTHOR["nim"] di bawah, dan chip NIM otomatis muncul di landing page serta footer.
 AUTHOR = {
@@ -691,6 +693,18 @@ st.markdown(
         padding-top: 16px;
         color: #8390a2;
         font-size: .78rem;
+    }
+    .footer-build {
+        display: inline-block;
+        margin-top: 6px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        color: #6b7a8f;
+        font-weight: 600;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+        font-size: .68rem;
     }
     div.stButton > button, div.stFormSubmitButton > button, div.stDownloadButton > button {
         border-radius: var(--radius-sm);
@@ -1892,6 +1906,7 @@ def render_footer() -> None:
             <br/>{AUTHOR["nama"]}{nim_text} · {AUTHOR["prodi"]}, {AUTHOR["fakultas"]}, {AUTHOR["kampus"]}
             <br/><a href="{AUTHOR["linkedin"]}" target="_blank" rel="noopener">LinkedIn</a> · Tugas Akhir 2026
             <br/>Hasil sistem adalah estimasi model. Tinjau dulu sebelum dipakai sebagai keputusan akhir.
+            <br/><span class="footer-build">Build {APP_BUILD}</span>
         </div>
         """,
         unsafe_allow_html=True,
