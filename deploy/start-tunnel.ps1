@@ -7,7 +7,10 @@ if (-not (Test-Path $tokenFile)) {
     throw "Token tunnel tidak ditemukan di $tokenFile"
 }
 
-if (Get-Process -Name cloudflared -ErrorAction SilentlyContinue) {
+# Tunnel lain di mesin ini memakai cloudflared juga, jadi jangan cek nama proses saja.
+$sudahJalan = Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" |
+    Where-Object { $_.CommandLine -and $_.CommandLine.Contains("ruang-nilai.token") }
+if ($sudahJalan) {
     return
 }
 
