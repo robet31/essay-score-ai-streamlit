@@ -2826,11 +2826,17 @@ def panel_ringkasan_skor(
     judul: str = "Total skor",
     catatan: str = "jawaban dinilai",
 ) -> None:
-    """Metrik total di kiri dan kartu rentang perkiraan di kanan, satu baris."""
+    """Metrik total di kiri dan kartu rentang perkiraan di kanan, satu baris.
+
+    Angka utama memakai total desimal supaya layar tidak menampilkan dua nilai
+    berbeda: pembulatan per soal (total_bulat) bisa meleset beberapa poin karena
+    galat tiap butir ikut dijumlahkan.
+    """
+    nilai = float(total_desimal)
     kiri, kanan = st.columns([1.0, 1.8], gap="large")
     with kiri:
-        st.metric(judul, f"{int(total_bulat)} / 100")
-        st.caption(f"Desimal {format_number(total_desimal, 2)} · {jumlah} {catatan}")
+        st.metric(judul, f"{format_number(nilai, 1)} / 100")
+        st.caption(f"Setara {int(round(nilai))} dari 100 · {jumlah} {catatan}")
     with kanan:
         st.markdown(
             kartu_rentang_html(float(total_desimal), MARGIN_TOTAL),
