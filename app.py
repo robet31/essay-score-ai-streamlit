@@ -2787,21 +2787,32 @@ def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
     if st.button(f"Nilai {len(siap)} siswa", type="primary", key="batch_run"):
         progress = st.progress(0.0, text="Menyiapkan penilaian…")
         baris_hasil: list[dict[str, Any]] = []
+        baris_detail: list[dict[str, Any]] = []
         for pos, catatan in enumerate(siap.to_dict("records"), start=1):
             jawaban = [catatan.get(f"jawaban_{i}", "") for i in range(1, total_soal + 1)]
             hasil = aes.total_siswa(paket, jawaban, encoder)
             total = float(hasil["total_desimal"])
-            baris_hasil.append(
+            entri: dict[str, Any] = {
+                "Nama": catatan.get("nama", ""),
+                "Sekolah": catatan.get("sekolah", ""),
+                "Total": round(total, 2),
+                "Perkiraan": rentang_skor(total, MARGIN_TOTAL, 100.0),
+            }
+            for idx_soal, h in enumerate(hasil["per_soal"], start=1):
+                entri[f"S{idx_soal}"] = round(float(h["skor"]), 2)
+            baris_hasil.append(entri)
+            baris_detail.append(
                 {
-                    "Nama": catatan.get("nama", ""),
-                    "Sekolah": catatan.get("sekolah", ""),
-                    "Total": round(total, 2),
-                    "Perkiraan": rentang_skor(total, MARGIN_TOTAL, 100.0),
+                    "nama": catatan.get("nama", ""),
+                    "sekolah": catatan.get("sekolah", ""),
+                    "total": total,
+                    "per_soal": hasil["per_soal"],
                 }
             )
             progress.progress(pos / len(siap), text=f"Menilai siswa {pos} dari {len(siap)}")
         progress.empty()
         st.session_state["batch_hasil"] = pd.DataFrame(baris_hasil)
+        st.session_state["batch_detail"] = baris_detail
 
     hasil_frame = st.session_state.get("batch_hasil")
     if isinstance(hasil_frame, pd.DataFrame) and not hasil_frame.empty:
@@ -2812,9 +2823,36 @@ def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
         kolom_3.metric("Perkiraan galat", "± " + format_number(MARGIN_TOTAL, 1) + " poin")
         st.dataframe(hasil_frame, hide_index=True, use_container_width=True)
         st.caption(
-            "Total = jumlah skor 10 butir. Kolom Perkiraan adalah rentang galat model, "
+            "Total = jumlah skor 10 butir (S1–S10). Kolom Perkiraan adalah rentang galat model, "
             "bukan kepastian. Guru tetap perlu memeriksa jawaban bernilai rendah."
         )
+        batch_detail = st.session_state.get("batch_detail") or []
+        if batch_detail:
+            with st.expander("Rincian skor & rubrik per soal", expanded=False):
+                opsi_siswa = [
+                    f"{d['nama']} ({d['sekolah']}) — Total {d['total']:.2f}" if d["sekolah"] else f"{d['nama']} — Total {d['total']:.2f}"
+                    for d in batch_detail
+                ]
+                pilih_idx = st.selectbox(
+                    "Pilih siswa",
+                    options=list(range(len(opsi_siswa))),
+                    format_func=lambda idx: opsi_siswa[idx],
+                    key="batch_detail_select",
+                )
+                rincian_soal = []
+                for idx_soal, h in enumerate(batch_detail[pilih_idx]["per_soal"], start=1):
+                    rincian_soal.append(
+                        {
+                            "Soal": f"Soal {idx_soal}",
+                            "Skor": round(float(h.get("skor", 0.0)), 2),
+                            "Bulat": int(h.get("skor_bulat", 0)),
+                            "Isi": round(float(h.get("isi", 0.0)), 2),
+                            "Organisasi": round(float(h.get("organisasi", 0.0)), 2),
+                            "Tata Bahasa": round(float(h.get("tata_bahasa", 0.0)), 2),
+                            "Mekanik": round(float(h.get("mekanik", 0.0)), 2),
+                        }
+                    )
+                st.dataframe(pd.DataFrame(rincian_soal), hide_index=True, use_container_width=True)
         if st.session_state.get("guest"):
             st.warning(
                 "Hasil ini hanya tampil di sesi uji coba dan tidak disimpan. "

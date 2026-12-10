@@ -178,12 +178,18 @@ def siapkan_fitur(paket, jawaban, no_soal, encode):
 
 def prediksi(paket, jawaban, no_soal, encode):
     """Memprediksi skor jawaban. Return daftar dict: isi, organisasi, tata_bahasa, mekanik, skor (desimal), skor_bulat."""
-    emb, numerik = siapkan_fitur(paket, jawaban, no_soal, encode)
+    jawaban_bersih = [bersihkan(j) for j in jawaban]
+    emb, numerik = siapkan_fitur(paket, jawaban_bersih, no_soal, encode)
     z = (numerik - paket["scaler_mean"]) / paket["scaler_scale"]                  # standardisasi (statistik data latih)
     X = np.hstack([np.hstack([emb[m] for m in paket["models"]]), paket["fw"] * z])
     mentah = X @ paket["coef"].T + paket["intercept"]                             # Ridge: satu persamaan per target
     hasil = []
-    for baris in mentah:
+    for teks, baris in zip(jawaban_bersih, mentah):
+        if not teks.strip():
+            item = {nama: 0.0 for nama in paket["y_cols"]}
+            item["skor_bulat"] = 0
+            hasil.append(item)
+            continue
         item = {nama: float(np.clip(nilai, 0, paket["rubrik_maks"].get(nama, 10))) for nama, nilai in zip(paket["y_cols"], baris)}
         item["skor_bulat"] = int(np.clip(np.digitize(item["skor"], paket["cutpoints"]), 0, 10))
         hasil.append(item)
