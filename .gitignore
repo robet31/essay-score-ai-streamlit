@@ -7,3 +7,4 @@ cache_embedding/
 model_*.pkl
 .tmp/
 .pytest_cache/
+logs/

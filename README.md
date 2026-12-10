@@ -149,6 +149,25 @@ admin_name = "Administrator"
 
 4. Deploy. Model `model_terbaik.pkl` diunduh otomatis dari repository `robet31/Project-Hybrid-AES`; encoder BGE-M3 dan IndoELECTRA (sekitar 2,7 GB) diunduh saat inferensi pertama. Pastikan kuota memori paket gratis mencukupi; bila tidak, gunakan paket berbayar atau server sendiri.
 
+## Deploy dengan Cloudflare Tunnel
+
+Aplikasi juga bisa diakses lewat domain sendiri tanpa VPS, memakai tunnel Cloudflare yang dijalankan dari laptop ini.
+
+- URL publik: https://ruangnilai.ravnxapii.dpdns.org
+- Syarat utama: laptop harus menyala dan terhubung internet, karena Streamlit serta `cloudflared` berjalan di mesin lokal (port 8506).
+
+Berkas bantu ada di folder `deploy/`:
+
+- `start-app.ps1` — menutup proses lama di port 8506, menjalankan `streamlit run app.py`, lalu menunggu sampai `/_stcore/health` merespons `ok`.
+- `start-tunnel.ps1` — menjalankan `cloudflared tunnel run --token-file` bila belum berjalan.
+- `start-all.ps1` — menjalankan keduanya sekaligus (dipanggil otomatis saat logon lewat shortcut di folder Startup).
+- `update.ps1` — membandingkan commit lokal dengan `origin/main`; bila ada commit baru, menjalankan `git pull --ff-only` lalu menyalakan ulang aplikasi. Log di `logs/update.log`.
+- `install-schedule.ps1` — mendaftarkan Scheduled Task `RuangNilai-Update` yang menjalankan `update.ps1` tiap 5 menit.
+
+Dengan begitu, alur pembaruannya sama seperti Streamlit Cloud: cukup `git push` ke `robet31/essay-score-ai-streamlit`, lalu dalam maksimal 5 menit laptop menarik perubahan dan me-restart aplikasi sendiri.
+
+Token tunnel disimpan di luar repository (`C:\Users\winar\cloudflared\ruang-nilai.token`) dan tidak pernah masuk Git. Bila token perlu diganti, buat token baru dari dashboard Cloudflare → Networks → Tunnels, lalu perbarui berkas tersebut.
+
 ## Tangkapan layar alur
 
 Folder `screenshots/` memuat hasil pengujian tiap alur: `public_*` (landing, tentang, masuk, daftar), `guest_*` (uji coba tanpa akun), `user_*` (pengguna terdaftar), dan `admin_*` (panel admin).
