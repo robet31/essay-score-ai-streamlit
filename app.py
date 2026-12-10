@@ -2611,6 +2611,230 @@ def render_user_dashboard(user: dict[str, Any]) -> None:
             go("result")
 
 
+def _kunci_kolom(nama: Any) -> str:
+    """Huruf kecil tanpa tanda baca, dipakai untuk mencocokkan nama kolom."""
+    return " ".join("".join(ch if ch.isalnum() else " " for ch in str(nama).lower()).split())
+
+
+def _nomor_soal(nama: str) -> int | None:
+    """Ambil nomor pada nama kolom: 'jawaban_3' -> 3, 'Soal 2. Apa itu poster?' -> 2."""
+    kunci = _kunci_kolom(nama)
+    angka = ""
+    for ch in reversed(kunci):
+        if ch.isdigit():
+            angka = ch + angka
+        elif angka:
+            break
+    if angka:
+        return int(angka)
+    for bagian in kunci.split():
+        if bagian.isdigit():
+            return int(bagian)
+    return None
+
+
+def template_jawaban_csv(jumlah_soal: int) -> str:
+    """Contoh berkas CSV untuk penilaian banyak siswa sekaligus."""
+    kolom = ["nama", "sekolah"] + [f"jawaban_{i}" for i in range(1, jumlah_soal + 1)]
+    baris = ["Contoh Siswa", "SMAN 1 Contoh"] + ["Tulis jawaban esai di sini."] * jumlah_soal
+    return pd.DataFrame([baris], columns=kolom).to_csv(index=False)
+
+
+def baca_berkas_jawaban(berkas: Any, jumlah_soal: int) -> tuple[pd.DataFrame | None, str | None]:
+    """Baca berkas jawaban siswa menjadi kolom nama, sekolah, jawaban_1..N.
+
+    Dua bentuk didukung: (a) dataset penelitian (blok soal berisi teks pertanyaan
+    lalu kolom jawaban tepat setelahnya) dan (b) format rapi dengan kolom nama
+    serta jawaban_1 sampai jawaban_N.
+    """
+    nama_berkas = str(getattr(berkas, "name", "berkas")).lower()
+    try:
+        if nama_berkas.endswith((".xlsx", ".xls")):
+            frame = pd.read_excel(berkas)
+        else:
+            frame = pd.read_csv(berkas)
+    except Exception as exc:  # noqa: BLE001 - pesannya ditampilkan ke pengguna
+        return None, f"Berkas tidak bisa dibaca: {exc}"
+    if frame.empty:
+        return None, "Berkas tidak berisi data."
+
+    # Dataset penelitian punya baris label subkolom (Kunci Jawaban, Jawaban, skor).
+    label_pertama = frame.iloc[0].astype(str).str.strip().str.lower()
+    if (label_pertama == "kunci jawaban").any() or (label_pertama == "jawaban").sum() >= 2:
+        frame = frame.iloc[1:].reset_index(drop=True)
+
+    kunci = [_kunci_kolom(kolom) for kolom in frame.columns]
+    posisi_nama: int | None = None
+    posisi_sekolah: int | None = None
+    posisi_id: int | None = None
+    for pos, nama in enumerate(kunci):
+        if posisi_nama is None and "nama" in nama and "sekolah" not in nama:
+            posisi_nama = pos
+        if posisi_sekolah is None and "sekolah" in nama:
+            posisi_sekolah = pos
+        if posisi_id is None and nama in {"id", "kode", "kode siswa"}:
+            posisi_id = pos
+
+    kolom_jawaban: dict[int, int] = {}
+    for pos, nama in enumerate(kunci):
+        if nama.startswith("jawaban"):
+            nomor = _nomor_soal(nama)
+            if nomor and nomor not in kolom_jawaban:
+                kolom_jawaban[nomor] = pos
+    if len(kolom_jawaban) < jumlah_soal:
+        # Format dataset: kolom soal berisi teks pertanyaan, jawaban ada di kolom berikutnya.
+        kolom_jawaban = {}
+        for pos, nama in enumerate(kunci):
+            if nama.startswith("soal") and pos + 1 < len(frame.columns):
+                nomor = _nomor_soal(nama)
+                if nomor and nomor not in kolom_jawaban:
+                    kolom_jawaban[nomor] = pos + 1
+    if not kolom_jawaban:
+        return None, (
+            "Kolom jawaban tidak dikenali. Pakai template CSV di atas, atau berkas dengan "
+            f"kolom nama dan jawaban_1 sampai jawaban_{jumlah_soal}."
+        )
+
+    data: list[dict[str, Any]] = []
+    for urutan, (_, baris) in enumerate(frame.iterrows(), start=1):
+        nama_siswa = str(baris.iloc[posisi_nama]).strip() if posisi_nama is not None else ""
+        if (not nama_siswa or nama_siswa.lower() in {"nan", "none"}) and posisi_id is not None:
+            nama_siswa = str(baris.iloc[posisi_id]).strip()
+        if not nama_siswa or nama_siswa.lower() in {"nan", "none"}:
+            nama_siswa = f"Siswa {urutan}"
+        catatan: dict[str, Any] = {"nama": nama_siswa}
+        if posisi_sekolah is not None:
+            sekolah = str(baris.iloc[posisi_sekolah]).strip()
+            catatan["sekolah"] = "" if sekolah.lower() == "nan" else sekolah
+        terisi = 0
+        for nomor in range(1, jumlah_soal + 1):
+            pos = kolom_jawaban.get(nomor)
+            teks = "" if pos is None else str(baris.iloc[pos]).strip()
+            if teks.lower() == "nan":
+                teks = ""
+            catatan[f"jawaban_{nomor}"] = teks
+            if teks:
+                terisi += 1
+        catatan["terisi"] = terisi
+        data.append(catatan)
+
+    if not data:
+        return None, "Tidak ada baris siswa yang bisa dibaca."
+
+    hasil = pd.DataFrame(data)
+    if "sekolah" in hasil.columns and hasil["sekolah"].eq("").all():
+        hasil = hasil.drop(columns=["sekolah"])
+    return hasil, None
+
+
+def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
+    """Mode unggah berkas: nilai jawaban banyak siswa sekaligus."""
+    total_soal = len(paket.get("soal_teks", []))
+    st.markdown("### Nilai banyak siswa sekaligus")
+    st.markdown(
+        '<p class="subtle">Satu baris berisi satu siswa. Unggah berkas, periksa pratinjaunya, '
+        "lalu jalankan penilaian. Semua jawaban dinilai dengan model yang sama seperti mode manual.</p>",
+        unsafe_allow_html=True,
+    )
+
+    with st.expander("Format berkas yang diterima"):
+        st.markdown(
+            "**1. Template langsung** — unduh template, isi kolom `nama`, `sekolah`, dan "
+            f"`jawaban_1` sampai `jawaban_{total_soal}`.\n\n"
+            "**2. Dataset penelitian** — berkas seperti *Dataset Gabungan … (Clean v2).xlsx*: "
+            "kolom nama dan nama sekolah, lalu blok tiap soal berisi teks soal dan jawaban siswa. "
+            "Skor guru diabaikan; hanya teks jawaban yang dinilai."
+        )
+        st.caption("CSV dan Excel (.xlsx/.xls) sama-sama bisa. Baris dengan jawaban belum lengkap dilewati.")
+
+    st.download_button(
+        "Unduh template CSV",
+        data=template_jawaban_csv(total_soal),
+        file_name="template_jawaban_siswa.csv",
+        mime="text/csv",
+        key="batch_template",
+    )
+
+    berkas = st.file_uploader("Berkas jawaban siswa", type=["xlsx", "xls", "csv"], key="batch_file")
+    if berkas is None:
+        st.caption("Belum ada berkas dipilih.")
+        return
+
+    frame, pesan = baca_berkas_jawaban(berkas, total_soal)
+    if pesan or frame is None:
+        st.error(pesan or "Berkas tidak bisa dibaca.")
+        return
+
+    lengkap = int((frame["terisi"] == total_soal).sum())
+    st.markdown(
+        f"**{len(frame)} siswa terbaca** · {lengkap} siap dinilai · "
+        f"{len(frame) - lengkap} jawabannya belum lengkap"
+    )
+    kolom_pratinjau = ["nama"] + (["sekolah"] if "sekolah" in frame.columns else []) + ["terisi"]
+    st.dataframe(
+        frame[kolom_pratinjau].rename(columns={"nama": "Nama", "sekolah": "Sekolah", "terisi": "Jawaban terisi"}),
+        hide_index=True,
+        use_container_width=True,
+    )
+
+    siap = frame[frame["terisi"] == total_soal].reset_index(drop=True)
+    if siap.empty:
+        st.warning("Belum ada siswa dengan semua jawaban terisi.")
+        return
+    if len(siap) < len(frame):
+        st.info(f"{len(frame) - len(siap)} siswa dilewati karena jawabannya belum lengkap.")
+
+    if st.button(f"Nilai {len(siap)} siswa", type="primary", key="batch_run"):
+        progress = st.progress(0.0, text="Menyiapkan penilaian…")
+        baris_hasil: list[dict[str, Any]] = []
+        for pos, catatan in enumerate(siap.to_dict("records"), start=1):
+            jawaban = [catatan.get(f"jawaban_{i}", "") for i in range(1, total_soal + 1)]
+            hasil = aes.total_siswa(paket, jawaban, encoder)
+            total = float(hasil["total_desimal"])
+            baris_hasil.append(
+                {
+                    "Nama": catatan.get("nama", ""),
+                    "Sekolah": catatan.get("sekolah", ""),
+                    "Total": round(total, 2),
+                    "Perkiraan": rentang_skor(total, MARGIN_TOTAL, 100.0),
+                }
+            )
+            progress.progress(pos / len(siap), text=f"Menilai siswa {pos} dari {len(siap)}")
+        progress.empty()
+        st.session_state["batch_hasil"] = pd.DataFrame(baris_hasil)
+
+    hasil_frame = st.session_state.get("batch_hasil")
+    if isinstance(hasil_frame, pd.DataFrame) and not hasil_frame.empty:
+        st.markdown("### Hasil penilaian")
+        kolom_1, kolom_2, kolom_3 = st.columns(3)
+        kolom_1.metric("Siswa dinilai", len(hasil_frame))
+        kolom_2.metric("Rata-rata total", format_number(hasil_frame["Total"].mean(), 1, " / 100"))
+        kolom_3.metric("Perkiraan galat", "± " + format_number(MARGIN_TOTAL, 1) + " poin")
+        st.dataframe(hasil_frame, hide_index=True, use_container_width=True)
+        st.caption(
+            "Total = jumlah skor 10 butir. Kolom Perkiraan adalah rentang galat model, "
+            "bukan kepastian. Guru tetap perlu memeriksa jawaban bernilai rendah."
+        )
+        if st.session_state.get("guest"):
+            st.warning(
+                "Hasil ini hanya tampil di sesi uji coba dan tidak disimpan. "
+                "Buat akun untuk mengunduh CSV dan menyimpan riwayat penilaian."
+            )
+            kolom_daftar, kolom_masuk = st.columns(2)
+            if kolom_daftar.button("Buat akun", type="primary", key="batch_signup", use_container_width=True):
+                go("register")
+            if kolom_masuk.button("Masuk", key="batch_login", use_container_width=True):
+                go("login")
+        else:
+            st.download_button(
+                "Unduh hasil penilaian (CSV)",
+                data=hasil_frame.to_csv(index=False).encode("utf-8"),
+                file_name="hasil_penilaian_batch.csv",
+                mime="text/csv",
+                key="batch_download",
+            )
+
+
 def render_assessment(user: dict[str, Any]) -> None:
     st.markdown('<div class="section-kicker">Lembar jawaban</div>', unsafe_allow_html=True)
     st.title("Penilaian esai")
@@ -2649,6 +2873,17 @@ def render_assessment(user: dict[str, Any]) -> None:
         "pemuatan pertama mengunduh bobot model (± 2,7 GB) dan bisa memakan beberapa menit. "
         "Setelah itu penilaian berjalan cepat."
     )
+
+    cara_masuk = st.radio(
+        "Cara memasukkan jawaban",
+        ["Isi manual", "Unggah berkas"],
+        horizontal=True,
+        key="assessment_mode",
+        help="Isi manual untuk satu siswa, unggah berkas untuk menilai satu kelas sekaligus.",
+    )
+    if cara_masuk == "Unggah berkas":
+        render_batch_upload(paket, encoder, aes)
+        return
 
     total_soal = len(soal)
     draft_answers = st.session_state.setdefault("draft_answers", {})

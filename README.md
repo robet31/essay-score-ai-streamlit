@@ -81,7 +81,8 @@ Pengguna dapat membuat akun melalui halaman Daftar. Admin dibuat otomatis berdas
 1. Landing page menjelaskan tujuan penelitian, model, metrik, dan alur penggunaan.
 2. Pengguna masuk atau membuat akun.
 3. User mengerjakan 10 soal satu per satu. Navigasi nomor soal, indikator jawaban, dan progress tersedia.
-4. User memeriksa seluruh jawaban sebelum mengirim.
+4. Untuk banyak siswa, user memilih mode **Unggah berkas** lalu mengunggah `.xlsx`/`.csv` berisi kolom `nama` dan `jawaban_1` sampai `jawaban_10`. Format dataset penelitian (S001, nama soal, dan seterusnya) juga diterima; skor guru pada dataset diabaikan. Template CSV dapat diunduh langsung dari halaman penilaian.
+5. User memeriksa seluruh jawaban sebelum mengirim (mode isi manual), atau menekan **Nilai N siswa** untuk menilai satu berkas sekaligus.
 5. Paket S3 Hybrid memprediksi skor per soal dan total 0–100.
 6. Hasil tersimpan di SQLite dan dapat dilihat kembali pada halaman Riwayat.
 7. Admin dapat melihat statistik, hasil seluruh pengguna, manajemen akun, dan informasi model.
@@ -156,13 +157,28 @@ Aplikasi juga bisa diakses lewat domain sendiri tanpa VPS, memakai tunnel Cloudf
 - URL publik: https://ruangnilai.ravnxapii.dpdns.org
 - Syarat utama: laptop harus menyala dan terhubung internet, karena Streamlit serta `cloudflared` berjalan di mesin lokal (port 8506).
 
-Berkas bantu ada di folder `deploy/`:
+Berkas bantu ada di folder `deploy/`, tetapi proses harian kini dikelola **PM2** (`ecosystem.config.cjs`):
 
-- `start-app.ps1` — menutup proses lama di port 8506, menjalankan `streamlit run app.py`, lalu menunggu sampai `/_stcore/health` merespons `ok`.
-- `start-tunnel.ps1` — menjalankan `cloudflared tunnel run --token-file` bila belum berjalan.
-- `start-all.ps1` — menjalankan keduanya sekaligus (dipanggil otomatis saat logon lewat shortcut di folder Startup).
-- `update.ps1` — membandingkan commit lokal dengan `origin/main`; bila ada commit baru, menjalankan `git pull --ff-only` lalu menyalakan ulang aplikasi. Log di `logs/update.log`.
-- `install-schedule.ps1` — mendaftarkan Scheduled Task `RuangNilai-Update` yang menjalankan `update.ps1` tiap 5 menit.
+- `start-app.ps1` — menutup proses lama di port 8506, menjalankan `streamlit run app.py`, lalu menunggu sampai `/_stcore/health` merespons `ok` (cadangan bila PM2 tidak dipakai).
+- `start-tunnel.ps1` — menjalankan `cloudflared tunnel run --token-file` bila belum berjalan (cadangan).
+- `start-all.ps1` — meneruskan ke PM2 (`pm2 start`/`pm2 restart` + `pm2 save`); hanya memakai skrip lama bila PM2 tidak terpasang.
+- `update.ps1` — membandingkan commit lokal dengan `origin/main`; bila ada commit baru, menjalankan `git pull --ff-only` lalu `pm2 restart ruang-nilai-app`. Log di `logs/update.log`.
+- `install-schedule.ps1` — mendaftarkan Scheduled Task `RuangNilai-Update` yang menjalankan `update.ps1` tiap 5 menit (jalankan sekali bila task belum ada).
+
+### PM2 (cara utama)
+
+`ecosystem.config.cjs` menjalankan dua proses: `ruang-nilai-app` (Streamlit port 8506) dan `ruang-nilai-tunnel` (`cloudflared`). Perintah yang dipakai:
+
+```bash
+npm i -g pm2 pm2-windows-startup
+pm2 start ecosystem.config.cjs
+pm2 save
+pm2-startup install   # sekali saja, agar otomatis hidup saat login
+pm2 list              # cek status
+pm2 logs ruang-nilai-app
+```
+
+Bila PM2 belum terpasang, `deploy\start-all.ps1` otomatis memakai skrip PowerShell lama.
 
 Dengan begitu, alur pembaruannya sama seperti Streamlit Cloud: cukup `git push` ke `robet31/essay-score-ai-streamlit`, lalu dalam maksimal 5 menit laptop menarik perubahan dan me-restart aplikasi sendiri.
 
@@ -170,4 +186,4 @@ Token tunnel disimpan di luar repository (`C:\Users\winar\cloudflared\ruang-nila
 
 ## Tangkapan layar alur
 
-Folder `screenshots/` memuat hasil pengujian tiap alur: `public_*` (landing, tentang, masuk, daftar), `guest_*` (uji coba tanpa akun), `user_*` (pengguna terdaftar), dan `admin_*` (panel admin).
+Folder `screenshots/` memuat hasil pengujian tiap alur: `public_*` (landing, tentang, masuk, daftar), `guest_*` (uji coba tanpa akun), `user_*` (pengguna terdaftar), `admin_*` (panel admin), serta `ui_13_upload_mode.png`, `ui_13b_upload_preview.png`, `ui_14_batch_result.png`, dan `ui_15_batch_result_user.png` untuk mode unggah berkas.

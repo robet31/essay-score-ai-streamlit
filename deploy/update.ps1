@@ -28,8 +28,13 @@ try {
     git pull --ff-only --quiet origin main
     if ($LASTEXITCODE -ne 0) { throw "git pull gagal, cek konflik manual" }
 
-    & (Join-Path $PSScriptRoot "start-app.ps1")
-    Write-Log "Aplikasi dijalankan ulang dengan kode terbaru"
+    if (Get-Command pm2 -ErrorAction SilentlyContinue) {
+        pm2 restart ruang-nilai-app 2>$null | Out-Null
+        Write-Log "Aplikasi di-restart lewat PM2 dengan kode terbaru"
+    } else {
+        & (Join-Path $PSScriptRoot "start-app.ps1")
+        Write-Log "Aplikasi dijalankan ulang dengan kode terbaru"
+    }
 }
 catch {
     Write-Log ("GAGAL: " + $_.Exception.Message)
