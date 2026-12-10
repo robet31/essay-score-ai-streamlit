@@ -1843,7 +1843,7 @@ def render_penjelasan_rentang() -> None:
     """Penjelasan singkat cara membaca rentang perkiraan skor di halaman hasil."""
     with st.expander("Cara membaca rentang perkiraan skor"):
         st.markdown(
-            "**Angka tengah** adalah prediksi model, sedangkan **±** adalah besar galat "
+            "**Angka tengah** adalah prediksi model, sedangkan **±** adalah perkiraan selisih "
             "tipikal model pada data evaluasi. Skor sebenarnya kemungkinan besar berada "
             "di dalam rentang tersebut.",
         )
@@ -1851,7 +1851,7 @@ def render_penjelasan_rentang() -> None:
             f"- **Per butir (skala 0–10):** MAE model {format_number(_MAE_BUTIR, 2)} poin, "
             f"jadi selisih tipikal terhadap nilai guru sekitar {format_number(_MAE_BUTIR, 2)} "
             f"poin dan ditampilkan sebagai ± {format_number(MARGIN_BUTIR, 1)}.\n"
-            f"- **Total 10 butir (skala 0–100):** galat tiap butir digabung, yaitu RMSE per "
+            f"- **Total 10 butir (skala 0–100):** perkiraan selisih tiap butir digabung, yaitu RMSE per "
             f"butir {format_number(_RMSE_BUTIR, 2)} × √10 = ± {format_number(MARGIN_TOTAL, 1)} poin.\n"
             "- **Bukan batas mutlak.** Selisih di luar rentang masih mungkin terjadi; "
             "rentang membantu menilai seberapa besar ketidakpastian, bukan menjamin "
@@ -2820,10 +2820,10 @@ def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
         kolom_1, kolom_2, kolom_3 = st.columns(3)
         kolom_1.metric("Siswa dinilai", len(hasil_frame))
         kolom_2.metric("Rata-rata total", format_number(hasil_frame["Total"].mean(), 1, " / 100"))
-        kolom_3.metric("Perkiraan galat", "± " + format_number(MARGIN_TOTAL, 1) + " poin")
+        kolom_3.metric("Perkiraan selisih", "± " + format_number(MARGIN_TOTAL, 1) + " poin")
         st.dataframe(hasil_frame, hide_index=True, use_container_width=True)
         st.caption(
-            "Total = jumlah skor 10 butir (S1–S10). Kolom Perkiraan adalah rentang galat model, "
+            "Total = jumlah skor 10 butir (S1–S10). Kolom Perkiraan adalah rentang selisih model, "
             "bukan kepastian. Guru tetap perlu memeriksa jawaban bernilai rendah."
         )
         batch_detail = st.session_state.get("batch_detail") or []
@@ -3103,7 +3103,7 @@ def panel_ringkasan_skor(
 
     Angka utama memakai total desimal supaya layar tidak menampilkan dua nilai
     berbeda: pembulatan per soal (total_bulat) bisa meleset beberapa poin karena
-    galat tiap butir ikut dijumlahkan.
+    perkiraan selisih tiap butir ikut dijumlahkan.
     """
     nilai = float(total_desimal)
     kiri, kanan = st.columns([1.0, 1.8], gap="large")
@@ -3190,7 +3190,7 @@ def render_attempt_result(attempt_id: int, viewer: dict[str, Any]) -> None:
         )
 
     st.info(
-        "Skor ini prediksi model, bukan nilai pasti. Rentang di atas menunjukkan besar galat "
+        "Skor ini prediksi model, bukan nilai pasti. Rentang di atas menunjukkan perkiraan selisih "
         "model pada data evaluasi (contoh 91,2 ± 2,7). Pakai hasil ini sebagai bahan "
         "pertimbangan, bukan sebagai satu-satunya dasar keputusan akademik."
     )
