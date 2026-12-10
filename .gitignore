@@ -8,3 +8,5 @@ model_*.pkl
 .tmp/
 .pytest_cache/
 logs/
+cache_fitur/
+model_kalibrasi.pkl

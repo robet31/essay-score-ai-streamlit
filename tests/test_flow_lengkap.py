@@ -212,11 +212,14 @@ def test_guru_menilai_10_soal_lalu_hasil_tersimpan(app_siap):
     assert at.session_state["page"] == "result"
     attempt_id = at.session_state["last_attempt_id"]
 
-    # Hasil: 10 kartu rubrik, tanpa tabel rincian dobel, tombol CSV tersedia.
+    # Hasil: tabel ringkas 10 soal, tanpa 10 kartu rubrik panjang, tombol CSV tersedia.
     teks = " ".join(str(item.value) for item in at.markdown)
-    assert teks.count('class="butir-card"') == 10
-    assert "Soal 10" in teks
-    assert len(at.dataframe) == 0
+    assert 'class="butir-card"' not in teks
+    assert len(at.dataframe) == 1
+    tabel = at.dataframe[0].value
+    assert list(tabel["Soal"])[:2] == ["Soal 1", "Soal 2"]
+    assert len(tabel) == 10
+    assert "Perkiraan" in tabel.columns
     unduhan = at.get("download_button")
     assert unduhan, "Tombol unduh CSV tidak muncul"
 

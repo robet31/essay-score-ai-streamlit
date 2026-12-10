@@ -2800,6 +2800,54 @@ def render_assessment_review(user: dict[str, Any]) -> None:
             st.caption("Periksa koneksi internet, ketersediaan memori, dan kesesuaian versi pustaka model.")
 
 
+def tabel_skor_butir(rows: list[dict[str, Any]]) -> pd.DataFrame:
+    """Tabel ringkas satu baris per soal: skor, rentang, dan empat aspek rubrik."""
+    data = []
+    for nomor, item in enumerate(rows, start=1):
+        skor = float(item.get("skor", item.get("score_decimal", 0.0)))
+        data.append(
+            {
+                "Soal": f"Soal {nomor}",
+                "Skor": round(skor, 2),
+                "Perkiraan": rentang_skor(skor, MARGIN_BUTIR, 10.0),
+                "Isi": round(float(item["isi"]), 2),
+                "Organisasi": round(float(item["organisasi"]), 2),
+                "Tata bahasa": round(float(item["tata_bahasa"]), 2),
+                "Mekanik": round(float(item["mekanik"]), 2),
+            }
+        )
+    return pd.DataFrame(data)
+
+
+def panel_ringkasan_skor(
+    total_bulat: float,
+    total_desimal: float,
+    jumlah: int,
+    judul: str = "Total skor",
+    catatan: str = "jawaban dinilai",
+) -> None:
+    """Metrik total di kiri dan kartu rentang perkiraan di kanan, satu baris."""
+    kiri, kanan = st.columns([1.0, 1.8], gap="large")
+    with kiri:
+        st.metric(judul, f"{int(total_bulat)} / 100")
+        st.caption(f"Desimal {format_number(total_desimal, 2)} · {jumlah} {catatan}")
+    with kanan:
+        st.markdown(
+            kartu_rentang_html(float(total_desimal), MARGIN_TOTAL),
+            unsafe_allow_html=True,
+        )
+
+
+def peringatan_nilai_estimasi() -> None:
+    """Pengingat tegas bahwa skor model bukan nilai absolut."""
+    st.warning(
+        "Nilai ini **bukan nilai absolut**. Angka di atas adalah perkiraan model dari pola "
+        f"jawaban, dengan simpangan sekitar ±{format_number(MARGIN_TOTAL, 1)} poin pada nilai "
+        "total. Guru tetap perlu memeriksa jawaban secara manual sebelum nilai dipakai, "
+        "terutama untuk jawaban yang pendek atau di luar pola data latih."
+    )
+
+
 def render_attempt_result(attempt_id: int, viewer: dict[str, Any]) -> None:
     record = attempt_record(attempt_id)
     if record is None:
@@ -2814,35 +2862,35 @@ def render_attempt_result(attempt_id: int, viewer: dict[str, Any]) -> None:
     st.title(f"Hasil pengerjaan #{attempt_id}")
     st.caption(f"{record['full_name']} · {record['username']} · {record['created_at']}")
 
-    a, b, c = st.columns(3)
-    with a:
-        st.metric("Nilai total", f"{record['total_rounded']} / 100")
-    with b:
-        st.metric("Nilai desimal", f"{record['total_decimal']:.2f} / 100")
-    with c:
-        st.metric("Jawaban dinilai", f"{record['answer_count']} / 10")
+    panel_ringkasan_skor(record["total_rounded"], record["total_decimal"], record["answer_count"])
+    peringatan_nilai_estimasi()
 
-    st.markdown(
-        kartu_rentang_html(float(record["total_decimal"]), MARGIN_TOTAL),
-        unsafe_allow_html=True,
-    )
-    render_penjelasan_rentang()
-
-    st.markdown("### Rincian per soal")
-    render_keterangan_rubrik()
     if not detail.empty:
-        grafik_skor_butir(detail["question_no"].tolist(), detail["score_decimal"].tolist())
-        grafik_capaian_rubrik(detail.to_dict("records"))
-        for row in detail.to_dict("records"):
-            st.markdown(
-                kartu_butir_html(int(row["question_no"]), float(row["score_decimal"]), row),
-                unsafe_allow_html=True,
+        st.markdown("### Skor tiap soal")
+        kiri, kanan = st.columns(2, gap="large")
+        with kiri:
+            grafik_skor_butir(detail["question_no"].tolist(), detail["score_decimal"].tolist())
+        with kanan:
+            grafik_capaian_rubrik(detail.to_dict("records"))
+        st.dataframe(
+            tabel_skor_butir(detail.to_dict("records")),
+            hide_index=True,
+            use_container_width=True,
+        )
+        render_keterangan_rubrik()
+        with st.expander("Lihat pertanyaan dan jawaban tiap soal"):
+            pilih = st.selectbox(
+                "Pilih soal",
+                options=detail["question_no"].tolist(),
+                format_func=lambda nomor: f"Soal {nomor}",
+                key="hasil_pilih_soal",
             )
-            with st.expander(f"Soal {row['question_no']} · pertanyaan dan jawaban"):
-                st.markdown("**Pertanyaan**")
-                st.write(row["question_text"])
-                st.markdown("**Jawaban**")
-                st.write(row["answer_text"])
+            baris = detail[detail["question_no"] == pilih].iloc[0]
+            st.markdown("**Pertanyaan**")
+            st.write(baris["question_text"])
+            st.markdown("**Jawaban**")
+            st.write(baris["answer_text"])
+        render_penjelasan_rentang()
 
         csv_frame = detail.copy()
         csv_frame.insert(
@@ -2899,35 +2947,43 @@ def render_trial_result() -> None:
         "Buat akun jika Anda ingin menyimpan dan mengunduh hasil."
     )
 
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        st.metric("Total skor", f"{int(result['total_bulat'])}/100")
-    with c2:
-        st.metric("Total desimal", f"{float(result['total_desimal']):.2f}")
-    with c3:
-        st.metric("Jumlah jawaban", len(responses))
-
-    st.markdown(
-        kartu_rentang_html(float(result["total_desimal"]), MARGIN_TOTAL),
-        unsafe_allow_html=True,
+    panel_ringkasan_skor(
+        result["total_bulat"],
+        result["total_desimal"],
+        len(responses),
     )
-    render_penjelasan_rentang()
+    peringatan_nilai_estimasi()
 
-    st.markdown("### Rincian per soal")
-    render_keterangan_rubrik()
-    grafik_skor_butir(
-        list(range(1, len(result["per_soal"]) + 1)),
-        [float(item["skor"]) for item in result["per_soal"]],
-    )
-    grafik_capaian_rubrik(result["per_soal"])
-
-    for idx, item in enumerate(result["per_soal"], start=1):
-        st.markdown(
-            kartu_butir_html(idx, float(item["skor"]), item),
-            unsafe_allow_html=True,
+    st.markdown("### Skor tiap soal")
+    kiri, kanan = st.columns(2, gap="large")
+    with kiri:
+        grafik_skor_butir(
+            list(range(1, len(result["per_soal"]) + 1)),
+            [float(item["skor"]) for item in result["per_soal"]],
         )
-        with st.expander(f"Soal {idx} · jawaban"):
-            st.write(responses[idx - 1]["answer_text"])
+    with kanan:
+        grafik_capaian_rubrik(result["per_soal"])
+    st.dataframe(
+        tabel_skor_butir(result["per_soal"]),
+        hide_index=True,
+        use_container_width=True,
+    )
+    render_keterangan_rubrik()
+
+    with st.expander("Lihat pertanyaan dan jawaban tiap soal"):
+        pilih = st.selectbox(
+            "Pilih soal",
+            options=list(range(1, len(responses) + 1)),
+            format_func=lambda nomor: f"Soal {nomor}",
+            key="trial_pilih_soal",
+        )
+        baris = responses[pilih - 1]
+        st.markdown("**Pertanyaan**")
+        st.write(baris.get("question_text", ""))
+        st.markdown("**Jawaban**")
+        st.write(baris["answer_text"])
+
+    render_penjelasan_rentang()
 
     gate = st.session_state.get("guest_gate")
     if gate:
