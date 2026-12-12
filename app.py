@@ -2916,40 +2916,23 @@ def baca_berkas_jawaban(berkas: Any, jumlah_soal: int) -> tuple[pd.DataFrame | N
     return hasil, None
 
 
-_STOPWORDS_ID = {
-    "yang", "dan", "di", "ke", "dari", "pada", "untuk", "adalah", "atau", "dengan",
-    "ini", "itu", "agar", "karena", "sebagai", "dalam", "oleh", "akan", "bisa",
-    "dapat", "juga", "tidak", "ada", "satu", "dua", "lebih", "saat", "jika", "maka",
-    "serta", "secara", "supaya", "sehingga", "biasanya", "misalnya", "apa", "siapa",
-}
+def _muat_modul_lokal(nama: str):
+    """Muat modul pendamping dari folder aplikasi tanpa bergantung pada sys.path."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(f"ruang_nilai_{nama}", BASE_DIR / f"{nama}.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Modul {nama}.py tidak dapat dibaca.")
+    modul = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modul)
+    return modul
 
 
-def _sorot_kata_kunci(jawaban_teks: str, kunci_teks: str) -> tuple[str, int, int]:
-    """Sorot kata-kata kunci dari acuan yang muncul di jawaban siswa."""
-    kata_kunci = []
-    for k in re.findall(r"[A-Za-zÀ-ÿ0-9]+", str(kunci_teks).lower()):
-        if len(k) >= 4 and k not in _STOPWORDS_ID and k not in kata_kunci:
-            kata_kunci.append(k)
-    if not str(jawaban_teks).strip():
-        return "<em>(Jawaban kosong — dinilai 0)</em>", 0, len(kata_kunci)
+batch_ui = _muat_modul_lokal("batch_ui")
 
-    kata_jawaban = set(re.findall(r"[A-Za-zÀ-ÿ0-9]+", str(jawaban_teks).lower()))
-    cocok = [k for k in kata_kunci if k in kata_jawaban]
-    if not cocok:
-        return html.escape(str(jawaban_teks)), 0, len(kata_kunci)
 
-    pola = re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted(cocok, key=len, reverse=True)) + r")\b", re.IGNORECASE)
-    bagian = pola.split(str(jawaban_teks))
-    hasil_html = []
-    for idx, seg in enumerate(bagian):
-        if idx % 2 == 1:
-            hasil_html.append(
-                f'<mark style="background:#dcfce7;color:#166534;padding:1px 5px;'
-                f'border-radius:4px;font-weight:600;">{html.escape(seg)}</mark>'
-            )
-        else:
-            hasil_html.append(html.escape(seg))
-    return "".join(hasil_html), len(cocok), len(kata_kunci)
+def pasang_css_batch() -> None:
+    st.markdown(batch_ui.BATCH_CSS, unsafe_allow_html=True)
 
 
 def render_rincian_soal_lengkap(
@@ -2957,7 +2940,8 @@ def render_rincian_soal_lengkap(
     daftar_baris: list[dict[str, Any]],
     key_prefix: str = "detail",
 ) -> None:
-    """Tampilkan rincian lengkap tiap soal: skor model, skor asli (bila ada), rubrik, jawaban siswa (dengan sorotan kata kunci), dan kunci acuan."""
+    """Kartu per soal: skor model vs guru, jawaban siswa di samping kunci, dan rubrik."""
+    pasang_css_batch()
     soal_list = paket.get("soal_teks", []) if isinstance(paket, dict) else []
     kunci_list = paket.get("kunci_teks", []) if isinstance(paket, dict) else []
 
@@ -2974,144 +2958,99 @@ def render_rincian_soal_lengkap(
         asli = baris.get("skor_asli_info")
         if asli is None:
             asli = cari_skor_asli_soal(no_soal, jawaban_teks)
-
-        badge_asli_html = ""
-        if asli and asli.get("skor") is not None:
-            skor_guru = float(asli["skor"])
-            selisih_soal = skor_dec - skor_guru
-            abs_sel = abs(selisih_soal)
-            tanda = "+" if selisih_soal >= 0 else ""
-            if abs_sel <= 0.5:
-                bg, fg, status_lbl = "#dcfce7", "#166534", "Sangat dekat"
-            elif abs_sel <= 1.25:
-                bg, fg, status_lbl = "#fef9c3", "#854d0e", "Cukup dekat"
-            else:
-                bg, fg, status_lbl = "#fee2e2", "#991b1b", "Perlu tinjauan"
-            badge_asli_html = (
-                f'<span style="background:#f1f5f9;color:#1e293b;padding:2px 8px;border-radius:6px;'
-                f'font-size:0.82rem;font-weight:600;">Asli Guru: {format_number(skor_guru, 2)}</span>'
-                f'<span style="background:{bg};color:{fg};padding:2px 8px;border-radius:6px;'
-                f'font-size:0.82rem;font-weight:600;">Selisih {tanda}{format_number(selisih_soal, 2)} · {status_lbl}</span>'
-            )
-
-        jawaban_sorot_html, n_cocok, n_kunci = _sorot_kata_kunci(jawaban_teks, kunci_teks)
-        badge_kunci = (
-            f'<span style="color:#475569;font-size:0.8rem;">Kata kunci cocok: {n_cocok}/{n_kunci}</span>'
-            if n_kunci > 0 else ""
+        rubrik = {k: float(baris.get(k) or 0.0) for k in ("isi", "organisasi", "tata_bahasa", "mekanik")}
+        st.markdown(
+            batch_ui.kartu_soal_html(
+                no_soal, pertanyaan_teks, jawaban_teks, kunci_teks, skor_dec, skor_bul, rubrik, asli
+            ),
+            unsafe_allow_html=True,
         )
-
-        with st.container(border=True):
-            st.markdown(
-                f'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px;">'
-                f'<span style="font-size:1.05rem;font-weight:700;color:#0f172a;margin-right:4px;">Soal {no_soal}</span>'
-                f'<span style="background:#1f5f9e;color:#fff;padding:2px 8px;border-radius:6px;'
-                f'font-size:0.82rem;font-weight:600;">Model: {format_number(skor_dec, 2)} (Bulat {skor_bul})</span>'
-                f'{badge_asli_html}'
-                f'{badge_kunci}'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-            rubrik_baris = (
-                f"**Rubrik Model:** Isi `{format_number(float(baris.get('isi', 0.0)), 2)}/4` · "
-                f"Organisasi `{format_number(float(baris.get('organisasi', 0.0)), 2)}/2` · "
-                f"Tata Bahasa `{format_number(float(baris.get('tata_bahasa', 0.0)), 2)}/2` · "
-                f"Mekanik `{format_number(float(baris.get('mekanik', 0.0)), 2)}/2`"
-            )
-            if asli and asli.get("isi") is not None:
-                rubrik_baris += (
-                    f"  \n**Rubrik Asli Guru:** Isi `{format_number(float(asli['isi']), 0)}/4` · "
-                    f"Organisasi `{format_number(float(asli['organisasi']), 0)}/2` · "
-                    f"Tata Bahasa `{format_number(float(asli['tata_bahasa']), 0)}/2` · "
-                    f"Mekanik `{format_number(float(asli['mekanik']), 0)}/2`"
-                )
-            st.markdown(rubrik_baris)
-            st.caption(f"**Pertanyaan:** {pertanyaan_teks}")
-
-            kol_jwb, kol_kunci = st.columns(2, gap="medium")
-            with kol_jwb:
-                st.markdown(
-                    '<div style="font-size:0.84rem;font-weight:700;color:#166534;margin-bottom:4px;">'
-                    'Jawaban Siswa (kata kunci disorot hijau)</div>'
-                    f'<div style="background:#f8fafc;border:1px solid #cbd5e1;border-left:4px solid #16a34a;'
-                    f'border-radius:8px;padding:10px 12px;font-size:0.9rem;line-height:1.55;color:#0f172a;">'
-                    f'{jawaban_sorot_html}</div>',
-                    unsafe_allow_html=True,
-                )
-            with kol_kunci:
-                kunci_html = html.escape(kunci_teks) if kunci_teks else "<em>Kunci acuan tidak tersedia.</em>"
-                st.markdown(
-                    '<div style="font-size:0.84rem;font-weight:700;color:#1e40af;margin-bottom:4px;">'
-                    'Kunci Jawaban / Acuan Asli</div>'
-                    f'<div style="background:#f8fafc;border:1px solid #cbd5e1;border-left:4px solid #2563eb;'
-                    f'border-radius:8px;padding:10px 12px;font-size:0.9rem;line-height:1.55;color:#0f172a;">'
-                    f'{kunci_html}</div>',
-                    unsafe_allow_html=True,
-                )
 
 
 def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
-    """Mode unggah berkas: nilai jawaban banyak siswa sekaligus."""
+    """Langkah unggah: pilih berkas, periksa pratinjau, lalu nilai."""
+    pasang_css_batch()
     total_soal = len(paket.get("soal_teks", []))
     soal_list = paket.get("soal_teks", [])
-    st.markdown("### Nilai banyak siswa sekaligus")
+    pernah_nilai = bool(st.session_state.get("batch_detail"))
+
     st.markdown(
-        '<p class="subtle">Satu baris berisi satu siswa. Unggah berkas, periksa pratinjaunya, '
-        "lalu jalankan penilaian. Semua jawaban dinilai dengan model yang sama seperti mode manual.</p>",
+        '<div class="bt-title">Nilai satu kelas sekaligus</div>'
+        '<p class="bt-sub">Satu baris berkas berisi satu siswa. Model menilai semua jawaban, '
+        "lalu Anda bisa memeriksa hasil tiap siswa di halaman terpisah.</p>",
         unsafe_allow_html=True,
     )
+    slot_langkah = st.empty()
+    slot_langkah.markdown(batch_ui.stepper_html(1), unsafe_allow_html=True)
 
-    with st.expander("Format berkas yang diterima"):
+    kol_contoh, kol_unggah = st.columns(2, gap="medium")
+    with kol_contoh:
+        with st.container(border=True):
+            st.markdown("**Coba dengan contoh**")
+            st.caption("12 siswa acak dari dataset penelitian, lengkap dengan nilai guru untuk dibandingkan.")
+            if SAMPLE_XLSX_PATH.exists():
+                if st.button("Pakai contoh 12 siswa", key="batch_use_sample", use_container_width=True, type="primary"):
+                    st.session_state["batch_use_sample_active"] = True
+            else:
+                st.caption("Berkas contoh tidak tersedia di server.")
+    with kol_unggah:
+        with st.container(border=True):
+            st.markdown("**Atau unggah berkas sendiri**")
+            berkas = st.file_uploader(
+                "Berkas jawaban siswa",
+                type=["xlsx", "xls", "csv"],
+                key="batch_file",
+                label_visibility="collapsed",
+            )
+            st.caption("Format .xlsx, .xls, atau .csv.")
+
+    with st.expander("Format kolom yang dibutuhkan"):
         st.markdown(
-            "**1. Template langsung** — unduh template, isi kolom `nama`, `sekolah`, dan "
+            "**Template sederhana** berisi kolom `nama`, `sekolah`, lalu "
             f"`jawaban_1` sampai `jawaban_{total_soal}`.\n\n"
-            "**2. Dataset penelitian** — berkas seperti *Dataset Gabungan … (Clean v2).xlsx*: "
-            "kolom nama, sekolah, teks jawaban siswa, serta skor asli guru (bila ada) otomatis ikut dibandingkan."
+            "**Dataset penelitian** (seperti *Dataset Gabungan … (Clean v2).xlsx*) juga bisa dipakai. "
+            "Nilai guru di dalamnya otomatis dibandingkan dengan nilai model.\n\n"
+            "Jawaban yang kosong pada suatu soal otomatis dinilai 0."
         )
-        st.caption("CSV dan Excel (.xlsx/.xls) sama-sama bisa. Jawaban kosong pada soal tertentu otomatis dinilai 0.")
-
-    kol_aksi_1, kol_aksi_2 = st.columns([1, 1.3], gap="medium")
-    with kol_aksi_1:
         st.download_button(
             "Unduh template CSV",
             data=template_jawaban_csv(total_soal),
             file_name="template_jawaban_siswa.csv",
             mime="text/csv",
             key="batch_template",
-            use_container_width=True,
         )
-    with kol_aksi_2:
-        if SAMPLE_XLSX_PATH.exists():
-            if st.button("Gunakan contoh 12 siswa (sample_12_siswa.xlsx)", key="batch_use_sample", use_container_width=True):
-                st.session_state["batch_use_sample_active"] = True
 
-    berkas = st.file_uploader("Atau unggah berkas jawaban siswa (.xlsx / .xls / .csv)", type=["xlsx", "xls", "csv"], key="batch_file")
     sumber_berkas: Any = berkas
     if berkas is not None:
         st.session_state["batch_use_sample_active"] = False
     elif st.session_state.get("batch_use_sample_active") and SAMPLE_XLSX_PATH.exists():
         sumber_berkas = SAMPLE_XLSX_PATH
-        st.success("Menggunakan berkas contoh bawaan: `sample_12_siswa.xlsx` (12 siswa acak dari dataset).")
 
     if sumber_berkas is None:
-        st.caption("Belum ada berkas dipilih. Klik tombol contoh 12 siswa di atas atau unggah berkas Anda.")
+        if pernah_nilai:
+            st.divider()
+            if st.button("Lihat hasil penilaian terakhir →", key="goto_batch_result", use_container_width=True):
+                st.session_state["page"] = "batch_result"
+                st.rerun()
         return
 
+    nama_sumber = str(getattr(sumber_berkas, "name", "berkas"))
     frame, pesan = baca_berkas_jawaban(sumber_berkas, total_soal)
     if pesan or frame is None:
         st.error(pesan or "Berkas tidak bisa dibaca.")
         return
 
+    slot_langkah.markdown(batch_ui.stepper_html(2, selesai=1), unsafe_allow_html=True)
     lengkap = int((frame["terisi"] == total_soal).sum())
-    kurang = int(((frame["terisi"] > 0) & (frame["terisi"] < total_soal)).sum())
-    st.markdown(
-        f"**{len(frame)} siswa terbaca** · {lengkap} lengkap ({total_soal} soal) · "
-        f"{kurang} sebagian terisi (jawaban kosong dinilai 0)"
+    sebagian = int(((frame["terisi"] > 0) & (frame["terisi"] < total_soal)).sum())
+    st.markdown(f"#### Pratinjau: {nama_sumber}")
+    st.caption(
+        f"{len(frame)} siswa terbaca · {lengkap} lengkap · {sebagian} sebagian terisi. "
+        "Periksa sebentar sebelum dinilai."
     )
-    kolom_pratinjau = ["nama"] + (["sekolah"] if "sekolah" in frame.columns else []) + ["terisi"]
-    tampilkan_tabel(
-        frame[kolom_pratinjau].rename(columns={"nama": "Nama", "sekolah": "Sekolah", "terisi": "Jawaban terisi"}),
-        hide_index=True,
-        use_container_width=True,
+    st.markdown(
+        batch_ui.preview_tabel_html(frame.to_dict("records"), total_soal),
+        unsafe_allow_html=True,
     )
 
     siap = frame[frame["terisi"] > 0].reset_index(drop=True)
@@ -3120,20 +3059,22 @@ def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
         return
     if len(siap) > 20:
         batas_opsi = st.slider(
-            "Jumlah siswa yang ingin dinilai sekarang (geser untuk uji cepat atau pilih semua)",
+            "Jumlah siswa yang dinilai sekarang",
             min_value=5,
             max_value=len(siap),
             value=min(15, len(siap)),
             step=1,
             key="batch_limit_slider",
+            help="Penilaian ratusan siswa membutuhkan waktu. Mulai dari jumlah kecil untuk uji cepat.",
         )
         siap_dinilai = siap.iloc[:batas_opsi].reset_index(drop=True)
     else:
         siap_dinilai = siap
 
-    if st.button(f"Nilai {len(siap_dinilai)} siswa", type="primary", key="batch_run"):
-        status_box = st.status("Menyiapkan penilaian batch...", expanded=True)
-        progress = st.progress(0.0, text="Menyiapkan model & fitur...")
+    if st.button(f"Nilai {len(siap_dinilai)} siswa", type="primary", key="batch_run", use_container_width=True):
+        slot_langkah.markdown(batch_ui.stepper_html(3, selesai=2), unsafe_allow_html=True)
+        status_box = st.status("Menyiapkan penilaian…", expanded=True)
+        progress = st.progress(0.0, text="Menyiapkan model dan fitur…")
         mulai_waktu = time.monotonic()
 
         def _lapor_progres(pecahan: float, teks_status: str) -> None:
@@ -3230,49 +3171,75 @@ def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
             durasi = time.monotonic() - mulai_waktu
             progress.empty()
             status_box.update(
-                label=f"Penilaian selesai untuk {len(baris_hasil)} siswa dalam {durasi:.1f} detik.",
+                label=f"Selesai menilai {len(baris_hasil)} siswa dalam {durasi:.1f} detik.",
                 state="complete",
                 expanded=False,
             )
             st.session_state["batch_hasil"] = pd.DataFrame(baris_hasil)
             st.session_state["batch_detail"] = baris_detail
             st.session_state["batch_ada_asli"] = ada_skor_asli
-            st.session_state["batch_selected_idx"] = 0
+            st.session_state["batch_meta"] = {"sumber": nama_sumber, "durasi": durasi, "jumlah": len(baris_hasil)}
+            st.session_state.pop("batch_pick", None)
             st.session_state["page"] = "batch_result"
             st.rerun()
         except Exception as exc:
             progress.empty()
-            status_box.update(label="Penilaian batch gagal dijalankan.", state="error", expanded=True)
+            status_box.update(label="Penilaian gagal dijalankan.", state="error", expanded=True)
             st.error(f"Terjadi kesalahan saat menilai berkas: {type(exc).__name__}: {exc}")
             return
 
-    if st.session_state.get("batch_detail"):
+    if pernah_nilai:
         st.divider()
-        if st.button("Lihat hasil penilaian batch terakhir →", key="goto_batch_result", use_container_width=True):
+        if st.button("Lihat hasil penilaian terakhir →", key="goto_batch_result", use_container_width=True):
             st.session_state["page"] = "batch_result"
             st.rerun()
 
 
+def _urutkan_batch(detail: list[dict[str, Any]], mode: str) -> list[int]:
+    """Urutan indeks siswa sesuai pilihan guru."""
+    indeks = list(range(len(detail)))
+    if mode == "Skor model tertinggi":
+        return sorted(indeks, key=lambda i: -detail[i]["total"])
+    if mode == "Skor model terendah":
+        return sorted(indeks, key=lambda i: detail[i]["total"])
+    if mode == "Selisih terbesar (cek dulu)":
+        return sorted(
+            indeks,
+            key=lambda i: -abs(detail[i]["total"] - detail[i]["total_asli"]) if detail[i].get("total_asli") is not None else 0.0,
+        )
+    return indeks
+
+
+def _geser_siswa(arah: int, daftar: list[int]) -> None:
+    saat_ini = st.session_state.get("batch_pick")
+    if saat_ini in daftar:
+        st.session_state["batch_pick"] = daftar[(daftar.index(saat_ini) + arah) % len(daftar)]
+
+
 def render_batch_result() -> None:
-    """Halaman khusus hasil penilaian batch: ringkasan kelas terpisah dari inspeksi per siswa."""
+    """Halaman hasil batch: ringkasan kelas dan pemeriksaan per siswa, terpisah dari halaman unggah."""
+    pasang_css_batch()
     hasil_frame = st.session_state.get("batch_hasil")
-    batch_detail = st.session_state.get("batch_detail") or []
-    if not isinstance(hasil_frame, pd.DataFrame) or hasil_frame.empty or not batch_detail:
-        st.info("Belum ada hasil penilaian batch pada sesi ini.")
+    detail = st.session_state.get("batch_detail") or []
+    if not isinstance(hasil_frame, pd.DataFrame) or hasil_frame.empty or not detail:
+        st.info("Belum ada hasil penilaian pada sesi ini.")
         if st.button("← Kembali ke halaman penilaian", type="primary"):
             go("assessment")
         return
 
     paket, _, _, _ = load_model_bundle(str(MODEL_PATH), str(INFERENCE_PATH))
+    meta = st.session_state.get("batch_meta") or {}
 
-    nav_kiri, nav_kanan = st.columns([1, 1], gap="medium")
-    with nav_kiri:
+    kol_kembali, _, kol_unduh = st.columns([1.3, 2.4, 1.5], gap="medium")
+    with kol_kembali:
         if st.button("← Nilai berkas lain", key="batch_back_upload", use_container_width=True):
+            st.session_state["batch_mode_pindah"] = True
             st.session_state["page"] = "assessment"
+            st.session_state["assessment_mode"] = "Unggah berkas"
             st.rerun()
-    with nav_kanan:
+    with kol_unduh:
         st.download_button(
-            "Unduh hasil lengkap (CSV)",
+            "Unduh hasil (CSV)",
             data=hasil_frame.to_csv(index=False).encode("utf-8-sig"),
             file_name="hasil_penilaian_batch.csv",
             mime="text/csv",
@@ -3280,133 +3247,193 @@ def render_batch_result() -> None:
             use_container_width=True,
         )
 
-    st.markdown('<div class="section-kicker">Hasil penilaian batch</div>', unsafe_allow_html=True)
-    st.title("Rekap & rincian penilaian kelas")
+    n = len(detail)
+    keterangan = [f"{n} siswa"]
+    if meta.get("sumber"):
+        keterangan.append(f"berkas {meta['sumber']}")
+    if meta.get("durasi") is not None:
+        keterangan.append(f"dinilai dalam {float(meta['durasi']):.0f} detik")
+    st.markdown(
+        '<div class="section-kicker">Hasil penilaian</div>'
+        '<div class="bt-title">Hasil penilaian kelas</div>'
+        f'<p class="bt-sub">{batch_ui.esc(" · ".join(keterangan))}</p>',
+        unsafe_allow_html=True,
+    )
 
-    kol_skor_utama = "Skor Model" if "Skor Model" in hasil_frame.columns else "Total"
-    ada_kolom_asli = "Skor Asli (Guru)" in hasil_frame.columns and hasil_frame["Skor Asli (Guru)"].notna().any()
-    if ada_kolom_asli:
-        k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Siswa dinilai", len(hasil_frame))
-        k2.metric("Rata-rata Skor Model", format_number(hasil_frame[kol_skor_utama].mean(), 1, " / 100"))
-        k3.metric("Rata-rata Skor Asli", format_number(hasil_frame["Skor Asli (Guru)"].mean(), 1, " / 100"))
-        mae_batch = (hasil_frame[kol_skor_utama] - hasil_frame["Skor Asli (Guru)"]).abs().mean()
-        k4.metric("Rata-rata Selisih (MAE)", format_number(mae_batch, 2, " poin"))
+    total_model = [float(d["total"]) for d in detail]
+    selisih = [
+        float(d["total"]) - float(d["total_asli"]) for d in detail if d.get("total_asli") is not None
+    ]
+    ada_asli = bool(selisih)
+    rata_model = sum(total_model) / n
+    kartu: list[tuple[str, str, str, str, bool]] = [
+        ("Siswa dinilai", str(n), "", "", False),
+        ("Rata-rata skor model", batch_ui.fmt(rata_model, 1), "/ 100", "", False),
+    ]
+    mae = None
+    n_dekat = n_cek = 0
+    if ada_asli:
+        rata_asli = sum(float(d["total_asli"]) for d in detail if d.get("total_asli") is not None) / len(selisih)
+        mae = sum(abs(s) for s in selisih) / len(selisih)
+        n_dekat = sum(1 for s in selisih if abs(s) <= 5.0)
+        n_cek = sum(1 for s in selisih if abs(s) > 12.0)
+        kartu.append(("Rata-rata skor guru", batch_ui.fmt(rata_asli, 1), "/ 100", "", False))
+        kartu.append(("Selisih rata-rata", batch_ui.fmt(mae, 1), "poin", "Makin kecil, makin mirip nilai guru", True))
     else:
-        kolom_1, kolom_2, kolom_3 = st.columns(3)
-        kolom_1.metric("Siswa dinilai", len(hasil_frame))
-        kolom_2.metric("Rata-rata Skor Model", format_number(hasil_frame[kol_skor_utama].mean(), 1, " / 100"))
-        kolom_3.metric("Perkiraan selisih", "± " + format_number(MARGIN_TOTAL, 1) + " poin")
-
-    tab_ringkasan, tab_siswa = st.tabs(["Ringkasan seluruh siswa", "Periksa jawaban per siswa"])
-
-    with tab_ringkasan:
-        if ada_kolom_asli:
-            st.markdown("#### Perbandingan Skor Model vs Skor Asli Guru")
-            grafik_df = hasil_frame[["Nama", kol_skor_utama, "Skor Asli (Guru)"]].set_index("Nama")
-            aman_bar_chart(grafik_df, height=260, color=[CHART_BIRU, CHART_BIRU_MUDA])
-        st.markdown("#### Tabel skor seluruh siswa")
-        tampilkan_tabel(hasil_frame, hide_index=True, use_container_width=True)
-        st.caption(
-            "Skor Model = jumlah skor prediksi 10 butir (S1–S10). Bila jawaban cocok dengan dataset penelitian "
-            "atau berkas memuat skor guru, kolom Skor Asli (Guru) dan Selisih ditampilkan otomatis."
-        )
-
-    with tab_siswa:
-        st.markdown("#### Pilih siswa yang ingin diperiksa")
-        cari_nama = st.text_input(
-            "Cari nama atau sekolah siswa",
-            placeholder="Ketik kode/nama siswa (mis. S010) atau nama sekolah...",
-            key="batch_search_student",
-        ).strip().lower()
-
-        indeks_terfilter = [
-            i for i, d in enumerate(batch_detail)
-            if not cari_nama
-            or cari_nama in str(d.get("nama", "")).lower()
-            or cari_nama in str(d.get("sekolah", "")).lower()
-        ]
-        if not indeks_terfilter:
-            st.warning("Tidak ada siswa yang cocok dengan pencarian.")
-            return
-
-        pilih_idx = int(st.session_state.get("batch_selected_idx", indeks_terfilter[0]))
-        if pilih_idx not in indeks_terfilter:
-            pilih_idx = indeks_terfilter[0]
-
-        # Grid kartu pemilih siswa yang mudah diklik (3 kolom)
-        for start in range(0, len(indeks_terfilter), 3):
-            cols = st.columns(3, gap="small")
-            for offset, col in enumerate(cols):
-                if start + offset >= len(indeks_terfilter):
-                    break
-                idx_s = indeks_terfilter[start + offset]
-                d = batch_detail[idx_s]
-                aktif = idx_s == pilih_idx
-                sekolah_txt = f" · {d['sekolah']}" if d.get("sekolah") else ""
-                if d.get("total_asli") is not None:
-                    label_btn = f"{d['nama']}{sekolah_txt}\nModel {d['total']:.1f} | Asli {d['total_asli']:.1f}"
-                else:
-                    label_btn = f"{d['nama']}{sekolah_txt}\nSkor Model {d['total']:.1f}"
-                with col:
-                    if st.button(
-                        label_btn,
-                        key=f"pick_student_{idx_s}",
-                        type="primary" if aktif else "secondary",
-                        use_container_width=True,
-                    ):
-                        st.session_state["batch_selected_idx"] = idx_s
-                        st.rerun()
-
-        detail_aktif = batch_detail[pilih_idx]
-        st.divider()
-        nama_lengkap = f"{detail_aktif['nama']} ({detail_aktif['sekolah']})" if detail_aktif.get("sekolah") else str(detail_aktif["nama"])
-        if detail_aktif.get("total_asli") is not None:
-            sel_tot = detail_aktif["total"] - detail_aktif["total_asli"]
-            tanda_tot = "+" if sel_tot >= 0 else ""
-            st.markdown(
-                f"### {html.escape(nama_lengkap)}  \n"
-                f"Skor Model: **{format_number(detail_aktif['total'], 2)}** (Bulat **{detail_aktif.get('total_bulat', round(detail_aktif['total']))}**) · "
-                f"Skor Asli Guru: **{format_number(detail_aktif['total_asli'], 2)}** · "
-                f"Selisih: **{tanda_tot}{format_number(sel_tot, 2)} poin**"
-            )
-        else:
-            st.markdown(
-                f"### {html.escape(nama_lengkap)}  \n"
-                f"Skor Model: **{format_number(detail_aktif['total'], 2)}** (Bulat **{detail_aktif.get('total_bulat', round(detail_aktif['total']))}**)"
-            )
-
-        rows_siswa = detail_aktif.get("rows") or [
-            {"question_no": i, "answer_text": "", **h}
-            for i, h in enumerate(detail_aktif.get("per_soal", []), start=1)
-        ]
-
-        tampilkan_tabel(tabel_skor_butir(rows_siswa), hide_index=True, use_container_width=True)
-
-        filter_soal = st.radio(
-            "Tampilkan soal",
-            ["Semua (1–10)", "Pilih satu soal"],
-            horizontal=True,
-            key="batch_q_filter",
-        )
-        if filter_soal == "Pilih satu soal":
-            no_pilih = st.selectbox(
-                "Nomor soal",
-                options=list(range(1, len(rows_siswa) + 1)),
-                format_func=lambda n: f"Soal {n}",
-                key="batch_single_q_select",
-            )
-            rows_tampil = [rows_siswa[no_pilih - 1]]
-        else:
-            rows_tampil = rows_siswa
-
-        render_rincian_soal_lengkap(paket, rows_tampil, key_prefix=f"batch_s_{pilih_idx}")
-
+        kartu.append(("Perkiraan selisih", "± " + batch_ui.fmt(MARGIN_TOTAL, 1), "poin", "Berdasarkan evaluasi model", True))
+    st.markdown(batch_ui.stat_cards_html(kartu), unsafe_allow_html=True)
+    st.markdown(
+        f'<div class="bt-note">{batch_ui.ringkasan_kalimat(n, mae, n_dekat, n_cek)}</div>',
+        unsafe_allow_html=True,
+    )
     if st.session_state.get("guest"):
-        st.info(
-            "Mode uji coba guru: seluruh hasil dan rincian di atas dapat diunduh langsung. "
-            "Buat akun bila ingin menyimpan riwayat penilaian ke database."
+        st.caption("Mode uji coba: hasil hanya ada di sesi ini. Buat akun untuk menyimpan riwayat penilaian.")
+
+    tampilan = st.radio(
+        "Tampilan hasil",
+        ["Ringkasan kelas", "Periksa per siswa"],
+        horizontal=True,
+        key="batch_view",
+        label_visibility="collapsed",
+    )
+
+    if tampilan == "Ringkasan kelas":
+        opsi_urut = ["Urutan berkas", "Skor model tertinggi", "Skor model terendah"]
+        if ada_asli:
+            opsi_urut.append("Selisih terbesar (cek dulu)")
+        urut = st.selectbox("Urutkan tabel", opsi_urut, key="batch_sort_kelas")
+        urutan = _urutkan_batch(detail, urut)
+        st.markdown(batch_ui.legenda_tabel_html(ada_asli), unsafe_allow_html=True)
+        st.markdown(
+            batch_ui.tabel_kelas_html(
+                [
+                    {
+                        "nama": detail[i]["nama"],
+                        "sekolah": detail[i].get("sekolah", ""),
+                        "model": detail[i]["total"],
+                        "asli": detail[i].get("total_asli"),
+                    }
+                    for i in urutan
+                ]
+            ),
+            unsafe_allow_html=True,
         )
+        with st.expander("Skor tiap soal untuk semua siswa (S1–S10)"):
+            st.markdown(
+                batch_ui.tabel_per_soal_html(
+                    [
+                        {
+                            "nama": detail[i]["nama"],
+                            "soal": [float(r.get("skor", 0.0)) for r in detail[i]["rows"]],
+                        }
+                        for i in urutan
+                    ],
+                    jumlah_soal=len(detail[0]["rows"]),
+                ),
+                unsafe_allow_html=True,
+            )
+        if ada_asli:
+            with st.expander("Grafik perbandingan skor model dan skor guru"):
+                kol_model = "Skor Model" if "Skor Model" in hasil_frame.columns else "Total"
+                grafik_df = hasil_frame[["Nama", kol_model, "Skor Asli (Guru)"]].set_index("Nama")
+                aman_bar_chart(grafik_df, height=260, color=[CHART_BIRU, CHART_BIRU_MUDA])
+
+    else:
+        kol_daftar, kol_detail = st.columns([1, 2.5], gap="large")
+        with kol_daftar:
+            st.markdown('<div class="bt-pick-hint">1. Pilih siswa</div>', unsafe_allow_html=True)
+            cari = st.text_input(
+                "Cari siswa",
+                placeholder="Cari nama atau sekolah",
+                key="batch_search_student",
+                label_visibility="collapsed",
+            ).strip().lower()
+            opsi_urut_s = ["Urutan berkas", "Skor model tertinggi", "Skor model terendah"]
+            if ada_asli:
+                opsi_urut_s.insert(1, "Selisih terbesar (cek dulu)")
+            urut_s = st.selectbox("Urutkan daftar", opsi_urut_s, key="batch_sort_siswa", label_visibility="collapsed")
+            indeks_terfilter = [
+                i
+                for i in _urutkan_batch(detail, urut_s)
+                if not cari
+                or cari in str(detail[i].get("nama", "")).lower()
+                or cari in str(detail[i].get("sekolah", "")).lower()
+            ]
+            if not indeks_terfilter:
+                st.warning("Tidak ada siswa yang cocok.")
+            else:
+                if st.session_state.get("batch_pick") not in indeks_terfilter:
+                    st.session_state["batch_pick"] = indeks_terfilter[0]
+
+                def _label_siswa(i: int) -> str:
+                    d = detail[i]
+                    teks = f"{d['nama']} · {batch_ui.fmt(d['total'], 1)}"
+                    if d.get("total_asli") is not None:
+                        teks += f" ({batch_ui.fmt_selisih(d['total'] - d['total_asli'], 1)})"
+                    return teks
+
+                with st.container(height=min(430, 31 * len(indeks_terfilter) + 30), border=True):
+                    st.radio(
+                        "Daftar siswa",
+                        options=indeks_terfilter,
+                        format_func=_label_siswa,
+                        key="batch_pick",
+                        label_visibility="collapsed",
+                    )
+                if ada_asli:
+                    st.caption("Angka dalam kurung = selisih skor model terhadap skor guru.")
+                tombol_a, tombol_b = st.columns(2, gap="small")
+                tombol_a.button(
+                    "← Sebelum",
+                    key="batch_prev",
+                    on_click=_geser_siswa,
+                    args=(-1, indeks_terfilter),
+                    use_container_width=True,
+                )
+                tombol_b.button(
+                    "Sesudah →",
+                    key="batch_next",
+                    on_click=_geser_siswa,
+                    args=(1, indeks_terfilter),
+                    use_container_width=True,
+                )
+
+        with kol_detail:
+            if not indeks_terfilter:
+                st.info("Ubah kata pencarian untuk melihat siswa.")
+            else:
+                pilih = int(st.session_state["batch_pick"])
+                d = detail[pilih]
+                rows = d["rows"]
+                st.markdown('<div class="bt-pick-hint">2. Lihat hasil siswa</div>', unsafe_allow_html=True)
+                st.markdown(
+                    batch_ui.header_siswa_html(
+                        str(d["nama"]),
+                        str(d.get("sekolah", "")),
+                        float(d["total"]),
+                        d.get("total_asli"),
+                        [
+                            {
+                                "no": int(r["question_no"]),
+                                "model": float(r.get("skor", 0.0)),
+                                "asli": (r.get("skor_asli_info") or {}).get("skor"),
+                            }
+                            for r in rows
+                        ],
+                    ),
+                    unsafe_allow_html=True,
+                )
+                st.markdown('<div class="bt-pick-hint" style="margin-top:6px">3. Pilih soal yang ingin dibaca</div>', unsafe_allow_html=True)
+                no_lihat = st.radio(
+                    "Soal yang ditampilkan",
+                    options=[0] + [int(r["question_no"]) for r in rows],
+                    format_func=lambda x: "Semua soal" if x == 0 else f"Soal {x}",
+                    horizontal=True,
+                    key="batch_q_filter",
+                    label_visibility="collapsed",
+                )
+                tampil = rows if no_lihat == 0 else [r for r in rows if int(r["question_no"]) == no_lihat]
+                render_rincian_soal_lengkap(paket, tampil, key_prefix=f"batch_s_{pilih}")
 
 
 def render_assessment(user: dict[str, Any]) -> None:

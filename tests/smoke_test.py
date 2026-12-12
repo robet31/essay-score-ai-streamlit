@@ -222,6 +222,48 @@ def test_app_import_smoke():
             sys.modules["streamlit"] = old_streamlit
 
 
+def test_batch_ui_components():
+    spec = importlib.util.spec_from_file_location("batch_ui_test", ROOT / "batch_ui.py")
+    ui = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(ui)
+
+    assert ui.tingkat_kedekatan(2.0, 100.0)[0] == "good"
+    assert ui.tingkat_kedekatan(8.0, 100.0)[0] == "mid"
+    assert ui.tingkat_kedekatan(20.0, 100.0)[0] == "bad"
+    assert ui.tingkat_kedekatan(None, 100.0)[0] == "na"
+    assert ui.fmt(88.66, 1) == "88,7"
+    assert ui.fmt_selisih(-3.41, 1) == "−3,4"
+
+    html_sorot, cocok, total = ui.sorot_kata_kunci(
+        "Poster adalah media publikasi <script>x</script>", "Poster adalah media publikasi bergambar menarik"
+    )
+    assert "<mark>" in html_sorot and "<script>" not in html_sorot and cocok >= 2 and total >= 3
+    kosong, c0, _ = ui.sorot_kata_kunci("   ", "kunci apa saja")
+    assert kosong == "" and c0 == 0
+
+    baris = [
+        {"nama": "S001", "sekolah": "SMA A", "model": 88.0, "asli": 90.0},
+        {"nama": "S002", "sekolah": "SMA B", "model": 60.0, "asli": 80.0},
+        {"nama": "S003", "sekolah": "SMA C", "model": 70.0, "asli": None},
+    ]
+    tabel = ui.tabel_kelas_html(baris)
+    assert "Sangat dekat" in tabel and "Perlu dicek guru" in tabel and "Tanpa skor guru" in tabel
+    kartu = ui.kartu_soal_html(
+        1, "Apa itu poster?", "Poster adalah media", "Poster adalah media publikasi", 7.5, 8,
+        {"isi": 3.0, "organisasi": 1.5, "tata_bahasa": 1.5, "mekanik": 1.5},
+        {"skor": 8.0, "isi": 3.0, "organisasi": 2.0, "tata_bahasa": 2.0, "mekanik": 1.0},
+    )
+    header = ui.header_siswa_html(
+        "S001", "SMA A", 88.0, 90.0, [{"no": i, "model": 8.5, "asli": 9.0} for i in range(1, 11)]
+    )
+    peta = ui.tabel_per_soal_html([{"nama": "S001", "soal": [8.0] * 10}])
+    prev = ui.preview_tabel_html([{"nama": "S001", "sekolah": "A", "terisi": 7}], 10)
+    # Markdown Streamlit menganggap baris berindentasi sebagai kode, jadi HTML tidak boleh berbaris baru.
+    for potongan in (tabel, kartu, header, peta, prev, ui.stepper_html(2, 1)):
+        assert "\n" not in potongan
+
+
 def main():
     for filename in ("app.py", "inferensi_aes.py"):
         source = (ROOT / filename).read_text(encoding="utf-8")
