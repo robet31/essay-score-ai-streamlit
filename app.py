@@ -1573,8 +1573,17 @@ def download_model_from_github(model_file: Path) -> str | None:
 
     request = urllib.request.Request(url, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(request, timeout=90) as response:
-            payload = response.read()
+        try:
+            with urllib.request.urlopen(request, timeout=90) as response:
+                payload = response.read()
+        except urllib.error.HTTPError as api_exc:
+            if api_exc.code == 403 and not token:
+                raw_url = f"https://raw.githubusercontent.com/{MODEL_GITHUB_REPO}/main/{api_path}"
+                raw_req = urllib.request.Request(raw_url, headers={"User-Agent": "RuangNilai-AES-Streamlit"}, method="GET")
+                with urllib.request.urlopen(raw_req, timeout=90) as response:
+                    payload = response.read()
+            else:
+                raise
         if not payload:
             return "GitHub mengembalikan file kosong untuk model_terbaik.pkl."
         # GitHub dapat mengirim bytes mentah atau objek JSON berisi base64.
@@ -3157,18 +3166,29 @@ def render_attempt_result(attempt_id: int, viewer: dict[str, Any]) -> None:
             use_container_width=True,
         )
         render_keterangan_rubrik()
-        with st.expander("Lihat pertanyaan dan jawaban tiap soal"):
-            pilih = st.selectbox(
-                "Pilih soal",
-                options=detail["question_no"].tolist(),
-                format_func=lambda nomor: f"Soal {nomor}",
-                key="hasil_pilih_soal",
-            )
-            baris = detail[detail["question_no"] == pilih].iloc[0]
-            st.markdown("**Pertanyaan**")
-            st.write(baris["question_text"])
-            st.markdown("**Jawaban**")
-            st.write(baris["answer_text"])
+        with st.expander("Lihat pertanyaan, jawaban siswa, dan kunci acuan tiap soal", expanded=True):
+            paket_aktif, _, _ = load_model_bundle()
+            kunci_list = paket_aktif.get("kunci_teks", []) if isinstance(paket_aktif, dict) else []
+            for _, baris in detail.iterrows():
+                no_soal = int(baris["question_no"])
+                st.markdown(
+                    f"#### Soal {no_soal} · Skor: **{format_number(float(baris['score_decimal']), 2)}** "
+                    f"(Bulat: **{int(baris['score_rounded'])}**)"
+                )
+                st.caption(
+                    f"Isi: {format_number(float(baris.get('isi', 0.0)), 2)} · "
+                    f"Organisasi: {format_number(float(baris.get('organisasi', 0.0)), 2)} · "
+                    f"Tata Bahasa: {format_number(float(baris.get('tata_bahasa', 0.0)), 2)} · "
+                    f"Mekanik: {format_number(float(baris.get('mekanik', 0.0)), 2)}"
+                )
+                st.markdown("**Pertanyaan**")
+                st.write(baris["question_text"])
+                st.markdown("**Jawaban Siswa**")
+                st.write(baris["answer_text"] if str(baris["answer_text"]).strip() else "*(Kosong)*")
+                if 1 <= no_soal <= len(kunci_list):
+                    st.markdown("**Kunci Jawaban / Acuan**")
+                    st.info(kunci_list[no_soal - 1])
+                st.divider()
         render_penjelasan_rentang()
 
         csv_frame = detail.copy()
