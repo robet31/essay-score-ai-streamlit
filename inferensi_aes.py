@@ -100,21 +100,31 @@ def buat_encoder(paket, batch_size=16):
     """Membuat fungsi encode(nama_model, daftar_teks). Model embedding dimuat sekali, saat pertama dipakai."""
     muatan = {}
 
-    def encode(nama_model, teks):
-        teks = [str(t) for t in teks]
+    def _encode_unik(nama_model, teks_unik):
         if nama_model == "bge":
             if "bge" not in muatan:
                 import torch
                 from sentence_transformers import SentenceTransformer
                 _batasi_thread_torch(torch)
-                model = SentenceTransformer(paket["model_names"]["bge"])
+                try:
+                    model = SentenceTransformer(
+                        paket["model_names"]["bge"],
+                        model_kwargs={"low_cpu_mem_usage": True},
+                    )
+                except TypeError:
+                    model = SentenceTransformer(paket["model_names"]["bge"])
                 model.max_seq_length = paket["max_len"]
                 model.eval()
                 if torch.cuda.is_available():
                     model.half()
                 muatan["bge"] = model
                 gc.collect()
-            emb = muatan["bge"].encode(teks, batch_size=batch_size, normalize_embeddings=True, show_progress_bar=False)
+            emb = muatan["bge"].encode(
+                teks_unik,
+                batch_size=batch_size,
+                normalize_embeddings=True,
+                show_progress_bar=False,
+            )
             return _l2(emb)
         if nama_model == "indo":
             import torch
@@ -132,30 +142,64 @@ def buat_encoder(paket, batch_size=16):
                 gc.collect()
             tokenizer, model, device = muatan["indo"]
             vocab = model.get_input_embeddings().num_embeddings          # ukuran kosakata model
-            hasil = []
+            # Urutkan berdasarkan panjang karakter agar padding per batch minimal (hasil identik).
+            urutan = np.argsort([len(t) for t in teks_unik])
+            teks_urut = [teks_unik[idx] for idx in urutan]
+            hasil_urut = []
             with torch.inference_mode():
-                for i in range(0, len(teks), batch_size):
-                    enc = tokenizer(teks[i:i + batch_size], padding=True, truncation=True,
-                                    max_length=paket["max_len"], return_tensors="pt")
+                for i in range(0, len(teks_urut), batch_size):
+                    enc = tokenizer(
+                        teks_urut[i:i + batch_size],
+                        padding=True,
+                        truncation=True,
+                        max_length=paket["max_len"],
+                        return_tensors="pt",
+                    )
                     ids = enc["input_ids"]
-                    enc["input_ids"] = torch.where(ids >= vocab, torch.full_like(ids, tokenizer.unk_token_id), ids)  # id di luar vocab -> [UNK]
+                    enc["input_ids"] = torch.where(
+                        ids >= vocab, torch.full_like(ids, tokenizer.unk_token_id), ids
+                    )  # id di luar vocab -> [UNK]
                     enc = {k: v.to(device) for k, v in enc.items()}
                     h = model(**enc).last_hidden_state
                     mask = enc["attention_mask"].unsqueeze(-1).float()
-                    hasil.append(((h * mask).sum(1) / mask.sum(1)).float().cpu().numpy())      # mean pooling
-            return _l2(np.vstack(hasil))
+                    hasil_urut.append(((h * mask).sum(1) / mask.sum(1)).float().cpu().numpy())  # mean pooling
+            mat_urut = _l2(np.vstack(hasil_urut))
+            balik = np.empty_like(urutan)
+            balik[urutan] = np.arange(len(urutan))
+            return mat_urut[balik]
         raise ValueError(f"Model embedding tidak dikenal: {nama_model}")
 
+    def encode(nama_model, teks):
+        teks = [str(t) for t in teks]
+        if not teks:
+            return np.zeros((0, 1), dtype=np.float32)
+        indeks_unik = {}
+        teks_unik = []
+        peta_balik = []
+        for t in teks:
+            idx = indeks_unik.get(t)
+            if idx is None:
+                idx = len(teks_unik)
+                indeks_unik[t] = idx
+                teks_unik.append(t)
+            peta_balik.append(idx)
+        mat_unik = _encode_unik(nama_model, teks_unik)
+        return mat_unik[np.asarray(peta_balik, dtype=int)]
+
+    encode.sudah_dimuat = lambda nama_model: nama_model in muatan
     return encode
 
 
-def siapkan_fitur(paket, jawaban, no_soal, encode):
+def siapkan_fitur(paket, jawaban, no_soal, encode, emb_tersedia=None):
     """Mengubah jawaban mentah menjadi (embedding per model, fitur numerik) dengan urutan kolom yang sama seperti saat pelatihan."""
     jawaban = [bersihkan(j) for j in jawaban]
     no_soal = np.asarray(no_soal, dtype=int)
     if no_soal.min() < 1 or no_soal.max() > len(paket["kunci_teks"]):
         raise ValueError("Nomor soal di luar rentang soal yang dikenal model.")
-    emb = {m: _l2(encode(m, jawaban)) for m in paket["models"]}
+    if emb_tersedia is not None:
+        emb = {m: _l2(emb_tersedia[m]) for m in paket["models"]}
+    else:
+        emb = {m: _l2(encode(m, jawaban)) for m in paket["models"]}
 
     kolom = {}
     bentuk = [fitur_bentuk(j) for j in jawaban]                                    # 15 fitur bentuk jawaban
@@ -176,10 +220,10 @@ def siapkan_fitur(paket, jawaban, no_soal, encode):
     return emb, numerik
 
 
-def prediksi(paket, jawaban, no_soal, encode):
+def prediksi(paket, jawaban, no_soal, encode, emb_tersedia=None):
     """Memprediksi skor jawaban. Return daftar dict: isi, organisasi, tata_bahasa, mekanik, skor (desimal), skor_bulat."""
     jawaban_bersih = [bersihkan(j) for j in jawaban]
-    emb, numerik = siapkan_fitur(paket, jawaban_bersih, no_soal, encode)
+    emb, numerik = siapkan_fitur(paket, jawaban_bersih, no_soal, encode, emb_tersedia=emb_tersedia)
     z = (numerik - paket["scaler_mean"]) / paket["scaler_scale"]                  # standardisasi (statistik data latih)
     X = np.hstack([np.hstack([emb[m] for m in paket["models"]]), paket["fw"] * z])
     mentah = X @ paket["coef"].T + paket["intercept"]                             # Ridge: satu persamaan per target
@@ -200,3 +244,65 @@ def total_siswa(paket, jawaban_per_soal, encode):
     """Nilai total satu siswa (skala 0-100) dari jawaban untuk soal 1..N. `jawaban_per_soal` = daftar jawaban berurutan soal 1..N."""
     hasil = prediksi(paket, jawaban_per_soal, list(range(1, len(jawaban_per_soal) + 1)), encode)
     return {"total_desimal": float(sum(h["skor"] for h in hasil)), "total_bulat": int(sum(h["skor_bulat"] for h in hasil)), "per_soal": hasil}
+
+
+def total_banyak_siswa(paket, daftar_jawaban_siswa, encode, ukuran_potongan=40, callback=None):
+    """Nilai banyak siswa sekaligus secara terkelompok per model agar jauh lebih cepat dan hemat padding.
+
+    `daftar_jawaban_siswa`: list berisi list jawaban (panjang N soal) untuk tiap siswa.
+    `callback(pecahan, pesan)`: opsional, dipanggil berkala selama pemuatan model & ekstraksi fitur.
+    Hasil tiap siswa identik dengan memanggil `total_siswa` satu per satu.
+    """
+    if not daftar_jawaban_siswa:
+        return []
+    n_siswa = len(daftar_jawaban_siswa)
+    n_soal = len(daftar_jawaban_siswa[0])
+    semua_jawaban = [bersihkan(j) for baris in daftar_jawaban_siswa for j in baris]
+    semua_no_soal = [no for _ in range(n_siswa) for no in range(1, n_soal + 1)]
+    total_teks = len(semua_jawaban)
+
+    models = list(paket["models"])
+    emb_gabungan = {}
+    sudah_fn = getattr(encode, "sudah_dimuat", lambda _: False)
+
+    for idx_m, nama_m in enumerate(models):
+        label_m = "BGE-M3" if nama_m == "bge" else ("IndoELECTRA" if nama_m == "indo" else nama_m.upper())
+        basis_awal = idx_m / max(len(models), 1)
+        porsi_model = 0.92 / max(len(models), 1)
+        if not sudah_fn(nama_m):
+            if callback is not None:
+                callback(
+                    basis_awal + 0.02,
+                    f"Memuat model {label_m} ke memori (pemuatan pertama bisa ±1–2 menit)...",
+                )
+            encode(nama_m, [semua_jawaban[0] if semua_jawaban else "tes"])
+        potongan_emb = []
+        for mulai in range(0, total_teks, ukuran_potongan):
+            akhir = min(mulai + ukuran_potongan, total_teks)
+            if callback is not None:
+                pecahan = basis_awal + porsi_model * (akhir / max(total_teks, 1))
+                siswa_selesai = min(n_siswa, (akhir + n_soal - 1) // n_soal)
+                callback(
+                    min(pecahan, 0.94),
+                    f"Mengekstrak fitur {label_m}: {siswa_selesai}/{n_siswa} siswa ({akhir}/{total_teks} jawaban)...",
+                )
+            potongan_emb.append(encode(nama_m, semua_jawaban[mulai:akhir]))
+        emb_gabungan[nama_m] = np.vstack(potongan_emb)
+
+    if callback is not None:
+        callback(0.96, f"Menghitung skor rubrik untuk {n_siswa} siswa...")
+
+    semua_pred = prediksi(paket, semua_jawaban, semua_no_soal, encode, emb_tersedia=emb_gabungan)
+    hasil_per_siswa = []
+    for s in range(n_siswa):
+        potong = semua_pred[s * n_soal:(s + 1) * n_soal]
+        hasil_per_siswa.append(
+            {
+                "total_desimal": float(sum(h["skor"] for h in potong)),
+                "total_bulat": int(sum(h["skor_bulat"] for h in potong)),
+                "per_soal": potong,
+            }
+        )
+    if callback is not None:
+        callback(1.0, f"Selesai menilai {n_siswa} siswa.")
+    return hasil_per_siswa

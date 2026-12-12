@@ -67,6 +67,27 @@ def test_inference_contract():
         assert set(["isi", "organisasi", "tata_bahasa", "mekanik", "skor", "skor_bulat"]).issubset(item)
         assert 0 <= item["skor"] <= 10
 
+    # Jawaban kosong harus menghasilkan skor 0 penuh
+    mixed_answers = [""] + answers[1:]
+    mixed_res = aes.total_siswa(package, mixed_answers, fake_encode)
+    assert mixed_res["per_soal"][0]["skor"] == 0.0
+    assert mixed_res["per_soal"][0]["skor_bulat"] == 0
+    assert mixed_res["per_soal"][0]["isi"] == 0.0
+
+    # total_banyak_siswa harus identik dengan total_siswa satu per satu
+    progress_events = []
+    batch_res = aes.total_banyak_siswa(
+        package,
+        [answers, mixed_answers],
+        fake_encode,
+        ukuran_potongan=7,
+        callback=lambda frac, msg: progress_events.append((frac, msg)),
+    )
+    assert len(batch_res) == 2
+    assert np.isclose(batch_res[0]["total_desimal"], result["total_desimal"])
+    assert np.isclose(batch_res[1]["total_desimal"], mixed_res["total_desimal"])
+    assert len(progress_events) >= 3
+
 
 
 class _FakeColumn:
@@ -118,6 +139,77 @@ def test_app_import_smoke():
                 spec.loader.exec_module(module)
                 assert module.MODEL_GITHUB_REPO == "robet31/Project-Hybrid-AES"
                 assert module.MODEL_GITHUB_PATH.endswith("model_terbaik.pkl")
+
+                # Simulasikan kegagalan pyarrow seperti di Python 3.14 Streamlit Cloud
+                import pandas as pd
+                rendered_markdown = []
+                fake.markdown = lambda body, **kw: rendered_markdown.append(str(body))
+                def _raise_pyarrow(*args, **kwargs):
+                    raise ImportError("pyarrow.lib failed to initialize")
+                fake.dataframe = _raise_pyarrow
+                fake.table = _raise_pyarrow
+                fake.bar_chart = _raise_pyarrow
+                fake.line_chart = _raise_pyarrow
+
+                df_test = pd.DataFrame({"Nama": ["S010", "S007"], "Skor": [76.2, 84.67]})
+                module.tampilkan_tabel(df_test, hide_index=True, use_container_width=True)
+                module.tampilkan_tabel(df_test.style.format({"Skor": "{:.2f}"}), hide_index=True)
+                module.aman_bar_chart(df_test.set_index("Nama"))
+                module.aman_line_chart(df_test.set_index("Nama")["Skor"])
+                assert any("<table" in m for m in rendered_markdown)
+
+                # Uji pembacaan sample_12_siswa.xlsx & pencocokan skor asli guru
+                sample_xlsx = ROOT / "sample_12_siswa.xlsx"
+                if sample_xlsx.exists():
+                    parsed_df, err_msg = module.baca_berkas_jawaban(sample_xlsx, 10)
+                    assert err_msg is None and parsed_df is not None
+                    assert len(parsed_df) == 12
+                    matched = 0
+                    for _, r in parsed_df.iterrows():
+                        for q in range(1, 11):
+                            info = module.cari_skor_asli_soal(q, r[f"jawaban_{q}"])
+                            if info and info.get("skor") is not None:
+                                matched += 1
+                    assert matched == 120, f"Expected 120 matched ground-truth answers, got {matched}"
+
+                    # Uji tabel_skor_butir dengan skor asli vs jawaban baru
+                    rows_with_gt = [
+                        {
+                            "question_no": q,
+                            "answer_text": parsed_df.iloc[0][f"jawaban_{q}"],
+                            "skor": 8.5,
+                            "skor_bulat": 9,
+                            "isi": 3.4,
+                            "organisasi": 1.7,
+                            "tata_bahasa": 1.7,
+                            "mekanik": 1.7,
+                        }
+                        for q in range(1, 11)
+                    ]
+                    tbl_gt = module.tabel_skor_butir(rows_with_gt)
+                    assert "Skor Asli (Guru)" in tbl_gt.columns
+                    assert "Selisih" in tbl_gt.columns
+
+                rows_custom = [
+                    {
+                        "question_no": q,
+                        "answer_text": f"Jawaban karangan baru untuk pengujian nomor {q}.",
+                        "skor": 7.0,
+                        "skor_bulat": 7,
+                        "isi": 2.8,
+                        "organisasi": 1.4,
+                        "tata_bahasa": 1.4,
+                        "mekanik": 1.4,
+                    }
+                    for q in range(1, 11)
+                ]
+                tbl_custom = module.tabel_skor_butir(rows_custom)
+                assert "Skor Model" in tbl_custom.columns
+                assert "Skor Asli (Guru)" not in tbl_custom.columns
+                module.render_rincian_soal_lengkap(
+                    {"soal_teks": [f"Soal {i}" for i in range(1, 11)], "kunci_teks": [f"Kunci {i}" for i in range(1, 11)]},
+                    rows_custom,
+                )
             finally:
                 if old_db is None:
                     os.environ.pop("AES_DB_PATH", None)

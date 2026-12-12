@@ -3,9 +3,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import html
 import json
 import io
 import os
+import re
 import sqlite3
 import secrets
 import threading
@@ -41,7 +43,7 @@ APP_ICON = BASE_DIR / "assets" / "logo_ruang_nilai_ikon.png"
 # CPU/RAM terbatas. Di sana pemuatan dua encoder sekaligus membuat CPU cepat
 # jenuh (aplikasi bisa di-throttle), jadi mode ringan dinyalakan otomatis.
 IS_CLOUD = Path("/mount/src").exists()
-os.environ.setdefault("AES_TORCH_THREADS", "1" if IS_CLOUD else "2")
+os.environ.setdefault("AES_TORCH_THREADS", "2")
 os.environ.setdefault("AES_WARMUP_MODELS", "0" if IS_CLOUD else "1")
 
 st.set_page_config(
@@ -53,6 +55,7 @@ st.set_page_config(
 )
 MODEL_PATH = Path(os.getenv("AES_MODEL_PATH", str(BASE_DIR / "model_terbaik.pkl")))
 INFERENCE_PATH = BASE_DIR / "inferensi_aes.py"
+REFERENSI_SKOR_PATH = BASE_DIR / "skor_referensi.json"
 MODEL_GITHUB_REPO = "robet31/Project-Hybrid-AES"
 MODEL_GITHUB_PATH = "hasil-running/Gabungan_S1_S2_S3/2026-12-07_1018/model_terbaik.pkl"
 DB_PATH = Path(os.getenv("AES_DB_PATH", str(BASE_DIR / "aes_app.db")))
@@ -1640,7 +1643,7 @@ def _load_model_bundle_cached(model_path: str, inference_path: str, model_mtime_
     if len(paket.get("soal_teks", [])) != 10:
         raise ValueError("Paket model tidak memuat 10 soal sesuai rancangan aplikasi.")
 
-    encoder = aes.buat_encoder(paket, batch_size=8 if IS_CLOUD else 16)
+    encoder = aes.buat_encoder(paket, batch_size=16)
     return paket, encoder, aes
 
 
@@ -1871,11 +1874,151 @@ def render_penjelasan_rentang() -> None:
 
 
 # ---------------------------------------------------------------------
-# Komponen grafik
+# Komponen tabel & grafik aman-pyarrow + referensi skor asli dataset
 # ---------------------------------------------------------------------
 CHART_BIRU = "#1f5f9e"
 CHART_BIRU_MUDA = "#4f9bd9"
 CHART_BIRU_PUCAT = "#9ec9ea"
+
+
+def tampilkan_tabel(data: Any, **kwargs: Any) -> None:
+    """Tampilkan DataFrame atau Styler; otomatis fallback ke HTML rapi jika pyarrow gagal dimuat."""
+    try:
+        st.dataframe(data, **kwargs)
+        return
+    except Exception:
+        pass
+    try:
+        if hasattr(data, "hide") and hasattr(data, "to_html"):
+            tabel_html = data.hide(axis="index").to_html()
+        elif isinstance(data, pd.DataFrame):
+            tabel_html = data.to_html(index=False, border=0, classes="rn-fallback-table")
+        else:
+            raw_df = getattr(data, "data", pd.DataFrame(data))
+            tabel_html = pd.DataFrame(raw_df).to_html(index=False, border=0, classes="rn-fallback-table")
+    except Exception:
+        raw_df = getattr(data, "data", data)
+        tabel_html = pd.DataFrame(raw_df).to_html(index=False, border=0)
+    gaya = (
+        "<style>"
+        ".rn-table-wrap{overflow-x:auto;margin:0.5rem 0 1rem 0;border:1px solid #e2e8f0;border-radius:10px;}"
+        ".rn-table-wrap table{width:100%;border-collapse:collapse;font-size:0.9rem;background:#fff;}"
+        ".rn-table-wrap th{background:#f8fafc;color:#1e293b;font-weight:600;text-align:left;padding:0.6rem 0.75rem;border-bottom:1px solid #e2e8f0;white-space:nowrap;}"
+        ".rn-table-wrap td{padding:0.55rem 0.75rem;border-bottom:1px solid #f1f5f9;color:#334155;}"
+        ".rn-table-wrap tr:last-child td{border-bottom:none;}"
+        "</style>"
+    )
+    st.markdown(f'{gaya}<div class="rn-table-wrap">{tabel_html}</div>', unsafe_allow_html=True)
+
+
+def _html_bar_fallback(frame: pd.DataFrame, warna_daftar: list[str]) -> str:
+    """Render grafik batang HTML ringan saat pyarrow/vega tidak tersedia."""
+    if frame.empty:
+        return ""
+    kolom_numerik = [c for c in frame.columns if pd.api.types.is_numeric_dtype(frame[c])]
+    if not kolom_numerik:
+        return ""
+    maks = max(float(frame[kolom_numerik].max().max()), 1e-6)
+    if maks <= 1.05:
+        atas = 1.0
+    elif maks <= 10.5:
+        atas = 10.0
+    elif maks <= 100.5:
+        atas = 100.0
+    else:
+        atas = maks
+    baris_html: list[str] = []
+    for idx_label, row in frame.iterrows():
+        label = html.escape(str(idx_label))
+        batang_seri = []
+        for idx_c, kol in enumerate(kolom_numerik):
+            val = float(row[kol] or 0.0)
+            pct = max(0.0, min(100.0, (val / atas) * 100.0))
+            warna = warna_daftar[idx_c % len(warna_daftar)]
+            ket_seri = f"{html.escape(str(kol))}: " if len(kolom_numerik) > 1 else ""
+            batang_seri.append(
+                f'<div style="display:flex;align-items:center;gap:8px;margin:3px 0;">'
+                f'<div style="flex:1;background:#eef2f7;border-radius:6px;height:14px;overflow:hidden;">'
+                f'<div style="width:{pct:.1f}%;background:{warna};height:100%;border-radius:6px;"></div></div>'
+                f'<span style="font-size:0.8rem;color:#334155;min-width:68px;text-align:right;">{ket_seri}{val:.2f}</span>'
+                f"</div>"
+            )
+        baris_html.append(
+            f'<div style="margin-bottom:8px;">'
+            f'<div style="font-size:0.82rem;font-weight:600;color:#1e293b;margin-bottom:2px;">{label}</div>'
+            f'{"".join(batang_seri)}</div>'
+        )
+    return (
+        '<div style="padding:12px 14px;border:1px solid #e2e8f0;border-radius:10px;background:#ffffff;margin-bottom:8px;">'
+        + "".join(baris_html)
+        + "</div>"
+    )
+
+
+def aman_bar_chart(frame: pd.DataFrame, height: int = 260, color: Any = None) -> None:
+    """Tampilkan st.bar_chart; fallback ke grafik batang HTML jika pyarrow gagal."""
+    try:
+        st.bar_chart(frame, height=height, color=color)
+    except Exception:
+        warna = color if isinstance(color, list) else [color or CHART_BIRU]
+        st.markdown(_html_bar_fallback(frame, warna), unsafe_allow_html=True)
+
+
+def aman_line_chart(data: Any, height: int = 250, color: Any = None) -> None:
+    """Tampilkan st.line_chart; fallback ke grafik batang HTML jika pyarrow gagal."""
+    try:
+        st.line_chart(data, height=height, color=color)
+    except Exception:
+        df = data.to_frame() if isinstance(data, pd.Series) else pd.DataFrame(data)
+        st.markdown(_html_bar_fallback(df, [color or CHART_BIRU]), unsafe_allow_html=True)
+
+
+@st.cache_resource(show_spinner=False)
+def muat_skor_referensi() -> dict[str, Any]:
+    """Muat peta referensi skor asli guru dari dataset penelitian (jika tersedia)."""
+    if not REFERENSI_SKOR_PATH.exists():
+        return {"by_hash": {}, "by_id": {}}
+    try:
+        return json.loads(REFERENSI_SKOR_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {"by_hash": {}, "by_id": {}}
+
+
+def _hash_jawaban_soal(no_soal: int, teks: str) -> str:
+    bersih = re.sub(r"\s+", " ", str(teks)).strip().lower()
+    return hashlib.sha1(f"{no_soal}:{bersih}".encode("utf-8")).hexdigest()[:16]
+
+
+def cari_skor_asli_soal(
+    no_soal: int,
+    jawaban: str,
+    eksplisit: dict[str, Any] | None = None,
+) -> dict[str, float] | None:
+    """Kembalikan skor asli guru {skor, isi, organisasi, tata_bahasa, mekanik} bila tersedia."""
+    if eksplisit and eksplisit.get("skor") is not None:
+        try:
+            return {
+                "skor": float(eksplisit["skor"]),
+                "isi": float(eksplisit["isi"]) if eksplisit.get("isi") is not None else None,
+                "organisasi": float(eksplisit["organisasi"]) if eksplisit.get("organisasi") is not None else None,
+                "tata_bahasa": float(eksplisit["tata_bahasa"]) if eksplisit.get("tata_bahasa") is not None else None,
+                "mekanik": float(eksplisit["mekanik"]) if eksplisit.get("mekanik") is not None else None,
+            }
+        except (TypeError, ValueError):
+            pass
+    if not str(jawaban).strip():
+        return None
+    ref = muat_skor_referensi().get("by_hash", {})
+    cocok = ref.get(_hash_jawaban_soal(no_soal, jawaban))
+    if isinstance(cocok, dict) and cocok.get("skor") is not None:
+        return {
+            "skor": float(cocok["skor"]),
+            "isi": float(cocok["isi"]) if cocok.get("isi") is not None else None,
+            "organisasi": float(cocok["organisasi"]) if cocok.get("organisasi") is not None else None,
+            "tata_bahasa": float(cocok["tata_bahasa"]) if cocok.get("tata_bahasa") is not None else None,
+            "mekanik": float(cocok["mekanik"]) if cocok.get("mekanik") is not None else None,
+        }
+    return None
 
 
 def grafik_bandingkan_model() -> None:
@@ -1891,7 +2034,7 @@ def grafik_bandingkan_model() -> None:
             for nama, metrik in STATIC_MODEL_RESULTS.items()
         ]
     ).set_index("Skenario")
-    st.bar_chart(frame, height=300, color=[CHART_BIRU, CHART_BIRU_MUDA, CHART_BIRU_PUCAT])
+    aman_bar_chart(frame, height=300, color=[CHART_BIRU, CHART_BIRU_MUDA, CHART_BIRU_PUCAT])
     st.caption(
         "Perbandingan QWK dan Gwet AC2 antar skenario. Semakin tinggi semakin baik; "
         "S3 Hybrid dipakai aplikasi karena QWK tuned tertinggi."
@@ -1903,7 +2046,7 @@ def grafik_skor_butir(nomor: list[int], skor: list[float]) -> None:
     if not nomor:
         return
     frame = pd.DataFrame({"Soal": [f"S{int(n)}" for n in nomor], "Skor": skor}).set_index("Soal")
-    st.bar_chart(frame, height=260, color=CHART_BIRU)
+    aman_bar_chart(frame, height=260, color=CHART_BIRU)
     st.caption(
         "Skor tiap butir pada skala 0–10. Batang yang lebih pendek menandakan butir "
         "yang perlu ditinjau ulang."
@@ -1925,7 +2068,7 @@ def grafik_capaian_rubrik(rows: list[dict[str, Any]]) -> None:
             for kunci in RUBRIC_LABELS
         ]
     ).set_index("Aspek")
-    st.bar_chart(frame, height=250, color=CHART_BIRU_MUDA)
+    aman_bar_chart(frame, height=250, color=CHART_BIRU_MUDA)
     st.caption("Capaian rata-rata tiap aspek rubrik dibanding skor maksimumnya.")
 
 
@@ -1935,7 +2078,7 @@ def grafik_tren_nilai(data: pd.DataFrame) -> None:
         return
     frame = data.sort_values("id").copy()
     frame["Pengerjaan"] = frame["id"].apply(lambda nilai: f"#{int(nilai)}")
-    st.line_chart(frame.set_index("Pengerjaan")["total_rounded"], height=250, color=CHART_BIRU)
+    aman_line_chart(frame.set_index("Pengerjaan")["total_rounded"], height=250, color=CHART_BIRU)
     st.caption("Nilai total tiap pengerjaan dari waktu ke waktu.")
 
 
@@ -1952,7 +2095,7 @@ def grafik_distribusi_nilai(data: pd.DataFrame) -> None:
     frame = pd.DataFrame(
         {"Rentang nilai": hitung.index.astype(str), "Jumlah paket": hitung.to_numpy()}
     ).set_index("Rentang nilai")
-    st.bar_chart(frame, height=260, color=CHART_BIRU)
+    aman_bar_chart(frame, height=260, color=CHART_BIRU)
     st.caption("Sebaran nilai total dari seluruh pengerjaan yang tersimpan.")
 
 
@@ -2474,7 +2617,7 @@ def render_about() -> None:
                 for nama, metrik in STATIC_MODEL_RESULTS.items()
             ]
         )
-        st.dataframe(
+        tampilkan_tabel(
             comparison.style.format({kunci: "{:.4f}" for kunci in ("QWK", "AC2_q", "AC2_l", "MAE", "RMSE", "Pearson")}),
             use_container_width=True,
             hide_index=True,
@@ -2685,32 +2828,55 @@ def baca_berkas_jawaban(berkas: Any, jumlah_soal: int) -> tuple[pd.DataFrame | N
             posisi_id = pos
 
     kolom_jawaban: dict[int, int] = {}
+    kolom_skor_asli: dict[int, int] = {}
+    kolom_rubrik_asli: dict[int, tuple[int, int, int, int]] = {}
+    mode_dataset = False
     for pos, nama in enumerate(kunci):
         if nama.startswith("jawaban"):
             nomor = _nomor_soal(nama)
             if nomor and nomor not in kolom_jawaban:
                 kolom_jawaban[nomor] = pos
+        elif nama.startswith(("skor_asli", "skor asli", "skor_guru", "skor guru", "subtotal")):
+            nomor = _nomor_soal(nama)
+            if nomor and nomor not in kolom_skor_asli:
+                kolom_skor_asli[nomor] = pos
     if len(kolom_jawaban) < jumlah_soal:
-        # Format dataset: kolom soal berisi teks pertanyaan, jawaban ada di kolom berikutnya.
+        # Format dataset: kolom soal berisi teks pertanyaan, jawaban ada di kolom berikutnya (+1),
+        # diikuti Isi (+2), Organisasi (+3), Tata Bahasa (+4), Mekanik (+5), Subtotal (+6).
         kolom_jawaban = {}
+        mode_dataset = True
         for pos, nama in enumerate(kunci):
             if nama.startswith("soal") and pos + 1 < len(frame.columns):
                 nomor = _nomor_soal(nama)
                 if nomor and nomor not in kolom_jawaban:
                     kolom_jawaban[nomor] = pos + 1
+                    if pos + 6 < len(frame.columns):
+                        kolom_rubrik_asli[nomor] = (pos + 2, pos + 3, pos + 4, pos + 5)
+                        kolom_skor_asli[nomor] = pos + 6
     if not kolom_jawaban:
         return None, (
             "Kolom jawaban tidak dikenali. Pakai template CSV di atas, atau berkas dengan "
             f"kolom nama dan jawaban_1 sampai jawaban_{jumlah_soal}."
         )
 
+    def _angka_aman(val: Any) -> float | None:
+        try:
+            if pd.isna(val):
+                return None
+            teks_v = str(val).strip()
+            if not teks_v or teks_v.lower() in {"nan", "none"}:
+                return None
+            return float(teks_v)
+        except (TypeError, ValueError):
+            return None
+
     data: list[dict[str, Any]] = []
     for urutan, (_, baris) in enumerate(frame.iterrows(), start=1):
-        nama_siswa = str(baris.iloc[posisi_nama]).strip() if posisi_nama is not None else ""
-        if (not nama_siswa or nama_siswa.lower() in {"nan", "none"}) and posisi_id is not None:
-            nama_siswa = str(baris.iloc[posisi_id]).strip()
-        if not nama_siswa or nama_siswa.lower() in {"nan", "none"}:
-            nama_siswa = f"Siswa {urutan}"
+        nama_mentah = str(baris.iloc[posisi_nama]).strip() if posisi_nama is not None else ""
+        if (not nama_mentah or nama_mentah.lower() in {"nan", "none"}) and posisi_id is not None:
+            nama_mentah = str(baris.iloc[posisi_id]).strip()
+        punya_nama = bool(nama_mentah and nama_mentah.lower() not in {"nan", "none"})
+        nama_siswa = nama_mentah if punya_nama else f"Siswa {urutan}"
         catatan: dict[str, Any] = {"nama": nama_siswa}
         if posisi_sekolah is not None:
             sekolah = str(baris.iloc[posisi_sekolah]).strip()
@@ -2724,6 +2890,19 @@ def baca_berkas_jawaban(berkas: Any, jumlah_soal: int) -> tuple[pd.DataFrame | N
             catatan[f"jawaban_{nomor}"] = teks
             if teks:
                 terisi += 1
+            pos_skor = kolom_skor_asli.get(nomor)
+            if pos_skor is not None:
+                nilai_asli = _angka_aman(baris.iloc[pos_skor])
+                if nilai_asli is not None:
+                    catatan[f"skor_asli_{nomor}"] = nilai_asli
+            if mode_dataset and nomor in kolom_rubrik_asli:
+                p_isi, p_org, p_tb, p_mek = kolom_rubrik_asli[nomor]
+                for k_rub, p_rub in (("isi", p_isi), ("organisasi", p_org), ("tata_bahasa", p_tb), ("mekanik", p_mek)):
+                    v_rub = _angka_aman(baris.iloc[p_rub])
+                    if v_rub is not None:
+                        catatan[f"{k_rub}_asli_{nomor}"] = v_rub
+        if not punya_nama and terisi == 0:
+            continue
         catatan["terisi"] = terisi
         data.append(catatan)
 
@@ -2736,17 +2915,77 @@ def baca_berkas_jawaban(berkas: Any, jumlah_soal: int) -> tuple[pd.DataFrame | N
     return hasil, None
 
 
-def tampilkan_tabel(df: pd.DataFrame, **kwargs: Any) -> None:
-    """Tampilkan DataFrame; fallback ke HTML table jika pyarrow gagal dimuat."""
-    try:
-        st.dataframe(df, **kwargs)
-    except ImportError:
-        st.markdown(df.to_html(index=False), unsafe_allow_html=True)
+def render_rincian_soal_lengkap(
+    paket: dict[str, Any] | None,
+    daftar_baris: list[dict[str, Any]],
+    key_prefix: str = "detail",
+) -> None:
+    """Tampilkan rincian lengkap tiap soal: skor model, skor asli (bila ada), rubrik, pertanyaan, jawaban siswa, dan kunci acuan."""
+    soal_list = paket.get("soal_teks", []) if isinstance(paket, dict) else []
+    kunci_list = paket.get("kunci_teks", []) if isinstance(paket, dict) else []
+
+    for urutan, baris in enumerate(daftar_baris, start=1):
+        no_soal = int(baris.get("question_no", urutan))
+        skor_dec = float(baris.get("skor", baris.get("score_decimal", 0.0)))
+        skor_bul = int(baris.get("skor_bulat", baris.get("score_rounded", round(skor_dec))))
+        jawaban_teks = str(baris.get("answer_text", ""))
+        pertanyaan_teks = str(
+            baris.get("question_text")
+            or (soal_list[no_soal - 1] if 1 <= no_soal <= len(soal_list) else f"Soal {no_soal}")
+        )
+        asli = baris.get("skor_asli_info")
+        if asli is None:
+            asli = cari_skor_asli_soal(no_soal, jawaban_teks)
+
+        label_asli = ""
+        if asli and asli.get("skor") is not None:
+            selisih_soal = skor_dec - float(asli["skor"])
+            tanda = "+" if selisih_soal >= 0 else ""
+            label_asli = (
+                f" · Skor Asli Guru: **{format_number(float(asli['skor']), 2)}** "
+                f"(Selisih: `{tanda}{format_number(selisih_soal, 2)}`)"
+            )
+
+        with st.container(border=True):
+            st.markdown(
+                f"#### Soal {no_soal} · Skor Model: **{format_number(skor_dec, 2)}** "
+                f"(Bulat: **{skor_bul}**){label_asli}"
+            )
+            teks_rubrik_model = (
+                f"**Rubrik Model** — Isi: `{format_number(float(baris.get('isi', 0.0)), 2)}/4` · "
+                f"Organisasi: `{format_number(float(baris.get('organisasi', 0.0)), 2)}/2` · "
+                f"Tata Bahasa: `{format_number(float(baris.get('tata_bahasa', 0.0)), 2)}/2` · "
+                f"Mekanik: `{format_number(float(baris.get('mekanik', 0.0)), 2)}/2`"
+            )
+            if asli and asli.get("isi") is not None:
+                teks_rubrik_model += (
+                    f"  \n**Rubrik Asli Guru** — Isi: `{format_number(float(asli['isi']), 0)}/4` · "
+                    f"Organisasi: `{format_number(float(asli['organisasi']), 0)}/2` · "
+                    f"Tata Bahasa: `{format_number(float(asli['tata_bahasa']), 0)}/2` · "
+                    f"Mekanik: `{format_number(float(asli['mekanik']), 0)}/2`"
+                )
+            st.markdown(teks_rubrik_model)
+            st.markdown("**Pertanyaan**")
+            st.write(pertanyaan_teks)
+            kol_jwb, kol_kunci = st.columns(2, gap="medium")
+            with kol_jwb:
+                st.markdown("**Jawaban Siswa**")
+                if jawaban_teks.strip():
+                    st.success(jawaban_teks)
+                else:
+                    st.warning("*(Jawaban kosong — dinilai 0)*")
+            with kol_kunci:
+                st.markdown("**Kunci Jawaban / Acuan Asli**")
+                if 1 <= no_soal <= len(kunci_list):
+                    st.info(kunci_list[no_soal - 1])
+                else:
+                    st.caption("Kunci acuan tidak tersedia.")
 
 
 def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
     """Mode unggah berkas: nilai jawaban banyak siswa sekaligus."""
     total_soal = len(paket.get("soal_teks", []))
+    soal_list = paket.get("soal_teks", [])
     st.markdown("### Nilai banyak siswa sekaligus")
     st.markdown(
         '<p class="subtle">Satu baris berisi satu siswa. Unggah berkas, periksa pratinjaunya, '
@@ -2759,10 +2998,9 @@ def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
             "**1. Template langsung** — unduh template, isi kolom `nama`, `sekolah`, dan "
             f"`jawaban_1` sampai `jawaban_{total_soal}`.\n\n"
             "**2. Dataset penelitian** — berkas seperti *Dataset Gabungan … (Clean v2).xlsx*: "
-            "kolom nama dan nama sekolah, lalu blok tiap soal berisi teks soal dan jawaban siswa. "
-            "Skor guru diabaikan; hanya teks jawaban yang dinilai."
+            "kolom nama, sekolah, teks jawaban siswa, serta skor asli guru (bila ada) otomatis ikut dibandingkan."
         )
-        st.caption("CSV dan Excel (.xlsx/.xls) sama-sama bisa. Baris dengan jawaban belum lengkap dilewati.")
+        st.caption("CSV dan Excel (.xlsx/.xls) sama-sama bisa. Jawaban kosong pada soal tertentu otomatis dinilai 0.")
 
     st.download_button(
         "Unduh template CSV",
@@ -2783,9 +3021,10 @@ def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
         return
 
     lengkap = int((frame["terisi"] == total_soal).sum())
+    kurang = int(((frame["terisi"] > 0) & (frame["terisi"] < total_soal)).sum())
     st.markdown(
-        f"**{len(frame)} siswa terbaca** · {lengkap} siap dinilai · "
-        f"{len(frame) - lengkap} jawabannya belum lengkap"
+        f"**{len(frame)} siswa terbaca** · {lengkap} lengkap ({total_soal} soal) · "
+        f"{kurang} sebagian terisi (jawaban kosong dinilai 0)"
     )
     kolom_pratinjau = ["nama"] + (["sekolah"] if "sekolah" in frame.columns else []) + ["terisi"]
     tampilkan_tabel(
@@ -2794,82 +3033,185 @@ def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
         use_container_width=True,
     )
 
-    siap = frame[frame["terisi"] == total_soal].reset_index(drop=True)
+    siap = frame[frame["terisi"] > 0].reset_index(drop=True)
     if siap.empty:
-        st.warning("Belum ada siswa dengan semua jawaban terisi.")
+        st.warning("Belum ada siswa dengan jawaban terisi.")
         return
-    if len(siap) < len(frame):
-        st.info(f"{len(frame) - len(siap)} siswa dilewati karena jawabannya belum lengkap.")
+    if len(siap) > 20:
+        batas_opsi = st.slider(
+            "Jumlah siswa yang ingin dinilai sekarang (geser untuk uji cepat atau pilih semua)",
+            min_value=5,
+            max_value=len(siap),
+            value=min(15, len(siap)),
+            step=1,
+            key="batch_limit_slider",
+        )
+        siap_dinilai = siap.iloc[:batas_opsi].reset_index(drop=True)
+    else:
+        siap_dinilai = siap
 
-    if st.button(f"Nilai {len(siap)} siswa", type="primary", key="batch_run"):
-        progress = st.progress(0.0, text="Menyiapkan penilaian…")
-        baris_hasil: list[dict[str, Any]] = []
-        baris_detail: list[dict[str, Any]] = []
-        for pos, catatan in enumerate(siap.to_dict("records"), start=1):
-            jawaban = [catatan.get(f"jawaban_{i}", "") for i in range(1, total_soal + 1)]
-            hasil = aes.total_siswa(paket, jawaban, encoder)
-            total = float(hasil["total_desimal"])
-            entri: dict[str, Any] = {
-                "Nama": catatan.get("nama", ""),
-                "Sekolah": catatan.get("sekolah", ""),
-                "Total": round(total, 2),
-                "Perkiraan": rentang_skor(total, MARGIN_TOTAL, 100.0),
-            }
-            for idx_soal, h in enumerate(hasil["per_soal"], start=1):
-                entri[f"S{idx_soal}"] = round(float(h["skor"]), 2)
-            baris_hasil.append(entri)
-            baris_detail.append(
-                {
-                    "nama": catatan.get("nama", ""),
-                    "sekolah": catatan.get("sekolah", ""),
-                    "total": total,
-                    "per_soal": hasil["per_soal"],
+    if st.button(f"Nilai {len(siap_dinilai)} siswa", type="primary", key="batch_run"):
+        status_box = st.status("Menyiapkan penilaian batch...", expanded=True)
+        progress = st.progress(0.0, text="Menyiapkan model & fitur...")
+        mulai_waktu = time.monotonic()
+
+        def _lapor_progres(pecahan: float, teks_status: str) -> None:
+            detik = time.monotonic() - mulai_waktu
+            label_lengkap = f"{teks_status} ({detik:.0f} dtk)"
+            progress.progress(max(0.0, min(1.0, float(pecahan))), text=label_lengkap)
+            status_box.update(label=label_lengkap)
+
+        try:
+            catatan_records = siap_dinilai.to_dict("records")
+            daftar_jawaban_siswa = [
+                [str(cat.get(f"jawaban_{i}", "")) for i in range(1, total_soal + 1)]
+                for cat in catatan_records
+            ]
+            if hasattr(aes, "total_banyak_siswa"):
+                daftar_hasil = aes.total_banyak_siswa(
+                    paket,
+                    daftar_jawaban_siswa,
+                    encoder,
+                    ukuran_potongan=40,
+                    callback=_lapor_progres,
+                )
+            else:
+                daftar_hasil = []
+                for pos, jwb in enumerate(daftar_jawaban_siswa, start=1):
+                    _lapor_progres(pos / len(daftar_jawaban_siswa), f"Menilai siswa {pos}/{len(daftar_jawaban_siswa)}")
+                    daftar_hasil.append(aes.total_siswa(paket, jwb, encoder))
+
+            baris_hasil: list[dict[str, Any]] = []
+            baris_detail: list[dict[str, Any]] = []
+            ada_skor_asli = False
+
+            for catatan, jawaban_list, hasil in zip(catatan_records, daftar_jawaban_siswa, daftar_hasil):
+                total_dec = float(hasil["total_desimal"])
+                total_bul = int(hasil["total_bulat"])
+                asli_per_soal: list[dict[str, Any] | None] = []
+                skor_asli_soal_angka: list[float] = []
+
+                for idx_soal in range(1, total_soal + 1):
+                    eksplisit = None
+                    if catatan.get(f"skor_asli_{idx_soal}") is not None:
+                        eksplisit = {
+                            "skor": catatan.get(f"skor_asli_{idx_soal}"),
+                            "isi": catatan.get(f"isi_asli_{idx_soal}"),
+                            "organisasi": catatan.get(f"organisasi_asli_{idx_soal}"),
+                            "tata_bahasa": catatan.get(f"tata_bahasa_asli_{idx_soal}"),
+                            "mekanik": catatan.get(f"mekanik_asli_{idx_soal}"),
+                        }
+                    info_asli = cari_skor_asli_soal(idx_soal, jawaban_list[idx_soal - 1], eksplisit=eksplisit)
+                    asli_per_soal.append(info_asli)
+                    if info_asli and info_asli.get("skor") is not None:
+                        skor_asli_soal_angka.append(float(info_asli["skor"]))
+
+                total_asli = sum(skor_asli_soal_angka) if len(skor_asli_soal_angka) == total_soal else None
+                if total_asli is not None:
+                    ada_skor_asli = True
+
+                entri: dict[str, Any] = {
+                    "Nama": catatan.get("nama", ""),
+                    "Sekolah": catatan.get("sekolah", ""),
+                    "Skor Model": round(total_dec, 2),
+                    "Skor Bulat": total_bul,
                 }
+                if total_asli is not None:
+                    entri["Skor Asli (Guru)"] = round(total_asli, 2)
+                    entri["Selisih"] = round(total_dec - total_asli, 2)
+                entri["Perkiraan"] = rentang_skor(total_dec, MARGIN_TOTAL, 100.0)
+                for idx_soal, h in enumerate(hasil["per_soal"], start=1):
+                    entri[f"S{idx_soal}"] = round(float(h["skor"]), 2)
+                baris_hasil.append(entri)
+
+                rows_detail_siswa = []
+                for idx_soal, h in enumerate(hasil["per_soal"], start=1):
+                    rows_detail_siswa.append(
+                        {
+                            "question_no": idx_soal,
+                            "question_text": soal_list[idx_soal - 1] if idx_soal <= len(soal_list) else f"Soal {idx_soal}",
+                            "answer_text": jawaban_list[idx_soal - 1],
+                            "skor_asli_info": asli_per_soal[idx_soal - 1],
+                            **h,
+                        }
+                    )
+                baris_detail.append(
+                    {
+                        "nama": catatan.get("nama", ""),
+                        "sekolah": catatan.get("sekolah", ""),
+                        "total": total_dec,
+                        "total_bulat": total_bul,
+                        "total_asli": total_asli,
+                        "rows": rows_detail_siswa,
+                    }
+                )
+
+            durasi = time.monotonic() - mulai_waktu
+            progress.empty()
+            status_box.update(
+                label=f"Penilaian selesai untuk {len(baris_hasil)} siswa dalam {durasi:.1f} detik.",
+                state="complete",
+                expanded=False,
             )
-            progress.progress(pos / len(siap), text=f"Menilai siswa {pos} dari {len(siap)}")
-        progress.empty()
-        st.session_state["batch_hasil"] = pd.DataFrame(baris_hasil)
-        st.session_state["batch_detail"] = baris_detail
+            st.session_state["batch_hasil"] = pd.DataFrame(baris_hasil)
+            st.session_state["batch_detail"] = baris_detail
+            st.session_state["batch_ada_asli"] = ada_skor_asli
+        except Exception as exc:
+            progress.empty()
+            status_box.update(label="Penilaian batch gagal dijalankan.", state="error", expanded=True)
+            st.error(f"Terjadi kesalahan saat menilai berkas: {type(exc).__name__}: {exc}")
+            return
 
     hasil_frame = st.session_state.get("batch_hasil")
     if isinstance(hasil_frame, pd.DataFrame) and not hasil_frame.empty:
         st.markdown("### Hasil penilaian")
-        kolom_1, kolom_2, kolom_3 = st.columns(3)
-        kolom_1.metric("Siswa dinilai", len(hasil_frame))
-        kolom_2.metric("Rata-rata total", format_number(hasil_frame["Total"].mean(), 1, " / 100"))
-        kolom_3.metric("Perkiraan selisih", "± " + format_number(MARGIN_TOTAL, 1) + " poin")
+        kol_skor_utama = "Skor Model" if "Skor Model" in hasil_frame.columns else "Total"
+        ada_kolom_asli = "Skor Asli (Guru)" in hasil_frame.columns and hasil_frame["Skor Asli (Guru)"].notna().any()
+        if ada_kolom_asli:
+            k1, k2, k3, k4 = st.columns(4)
+            k1.metric("Siswa dinilai", len(hasil_frame))
+            k2.metric("Rata-rata Skor Model", format_number(hasil_frame[kol_skor_utama].mean(), 1, " / 100"))
+            k3.metric("Rata-rata Skor Asli", format_number(hasil_frame["Skor Asli (Guru)"].mean(), 1, " / 100"))
+            mae_batch = (hasil_frame[kol_skor_utama] - hasil_frame["Skor Asli (Guru)"]).abs().mean()
+            k4.metric("Rata-rata Selisih (MAE)", format_number(mae_batch, 2, " poin"))
+        else:
+            kolom_1, kolom_2, kolom_3 = st.columns(3)
+            kolom_1.metric("Siswa dinilai", len(hasil_frame))
+            kolom_2.metric("Rata-rata Skor Model", format_number(hasil_frame[kol_skor_utama].mean(), 1, " / 100"))
+            kolom_3.metric("Perkiraan selisih", "± " + format_number(MARGIN_TOTAL, 1) + " poin")
+
         tampilkan_tabel(hasil_frame, hide_index=True, use_container_width=True)
         st.caption(
-            "Total = jumlah skor 10 butir (S1–S10). Kolom Perkiraan adalah rentang selisih model, "
-            "bukan kepastian. Guru tetap perlu memeriksa jawaban bernilai rendah."
+            "Skor Model = jumlah skor prediksi 10 butir (S1–S10). Bila jawaban berasal dari dataset penelitian "
+            "atau berkas memuat skor guru, kolom Skor Asli (Guru) dan Selisih ditampilkan otomatis."
         )
+
         batch_detail = st.session_state.get("batch_detail") or []
         if batch_detail:
-            with st.expander("Rincian skor & rubrik per soal", expanded=False):
-                opsi_siswa = [
-                    f"{d['nama']} ({d['sekolah']}) — Total {d['total']:.2f}" if d["sekolah"] else f"{d['nama']} — Total {d['total']:.2f}"
-                    for d in batch_detail
-                ]
-                pilih_idx = st.selectbox(
-                    "Pilih siswa",
-                    options=list(range(len(opsi_siswa))),
-                    format_func=lambda idx: opsi_siswa[idx],
-                    key="batch_detail_select",
-                )
-                rincian_soal = []
-                for idx_soal, h in enumerate(batch_detail[pilih_idx]["per_soal"], start=1):
-                    rincian_soal.append(
-                        {
-                            "Soal": f"Soal {idx_soal}",
-                            "Skor": round(float(h.get("skor", 0.0)), 2),
-                            "Bulat": int(h.get("skor_bulat", 0)),
-                            "Isi": round(float(h.get("isi", 0.0)), 2),
-                            "Organisasi": round(float(h.get("organisasi", 0.0)), 2),
-                            "Tata Bahasa": round(float(h.get("tata_bahasa", 0.0)), 2),
-                            "Mekanik": round(float(h.get("mekanik", 0.0)), 2),
-                        }
+            st.markdown("### Detail tiap soal, skor asli & jawaban siswa")
+            opsi_siswa = []
+            for d in batch_detail:
+                info_nama = f"{d['nama']} ({d['sekolah']})" if d.get("sekolah") else str(d["nama"])
+                if d.get("total_asli") is not None:
+                    opsi_siswa.append(
+                        f"{info_nama} — Model: {d['total']:.2f} | Skor Asli: {d['total_asli']:.2f}"
                     )
-                tampilkan_tabel(pd.DataFrame(rincian_soal), hide_index=True, use_container_width=True)
+                else:
+                    opsi_siswa.append(f"{info_nama} — Model: {d['total']:.2f}")
+            pilih_idx = st.selectbox(
+                "Pilih siswa untuk melihat rincian 10 soal, rubrik, jawaban siswa & kunci acuan",
+                options=list(range(len(opsi_siswa))),
+                format_func=lambda idx: opsi_siswa[idx],
+                key="batch_detail_select",
+            )
+            detail_aktif = batch_detail[pilih_idx]
+            rows_siswa = detail_aktif.get("rows") or [
+                {"question_no": i, "answer_text": "", **h}
+                for i, h in enumerate(detail_aktif.get("per_soal", []), start=1)
+            ]
+            tampilkan_tabel(tabel_skor_butir(rows_siswa), hide_index=True, use_container_width=True)
+            with st.expander("Buka teks pertanyaan, jawaban siswa, dan kunci acuan (Soal 1–10)", expanded=True):
+                render_rincian_soal_lengkap(paket, rows_siswa, key_prefix=f"batch_s_{pilih_idx}")
         if st.session_state.get("guest"):
             st.warning(
                 "Hasil ini hanya tampil di sesi uji coba dan tidak disimpan. "
@@ -3015,7 +3357,11 @@ def render_assessment_review(user: dict[str, Any]) -> None:
     answers = [str(draft_answers.get(idx, st.session_state.get(f"answer_{idx}", ""))) for idx in range(1, len(soal) + 1)]
     missing = [idx for idx, answer in enumerate(answers, start=1) if not answer.strip()]
     if missing:
-        st.warning("Masih ada jawaban yang kosong: " + ", ".join(map(str, missing)))
+        st.warning(
+            "Masih ada jawaban yang kosong pada nomor: "
+            + ", ".join(map(str, missing))
+            + ". Jawaban yang dikosongkan otomatis dinilai 0."
+        )
     else:
         st.success("Semua jawaban sudah terisi. Periksa kembali sebelum mengirim.")
 
@@ -3038,7 +3384,6 @@ def render_assessment_review(user: dict[str, Any]) -> None:
         submitted = st.button(
             "Kirim dan nilai jawaban",
             type="primary",
-            disabled=bool(missing),
             use_container_width=True,
         )
 
@@ -3091,21 +3436,40 @@ def render_assessment_review(user: dict[str, Any]) -> None:
 
 
 def tabel_skor_butir(rows: list[dict[str, Any]]) -> pd.DataFrame:
-    """Tabel ringkas satu baris per soal: skor, rentang, dan empat aspek rubrik."""
-    data = []
+    """Tabel ringkas satu baris per soal: skor model, skor asli (bila tersedia), rentang, dan empat aspek rubrik."""
+    asli_list = []
     for nomor, item in enumerate(rows, start=1):
+        no_soal = int(item.get("question_no", nomor))
+        info = item.get("skor_asli_info")
+        if info is None and item.get("answer_text") is not None:
+            info = cari_skor_asli_soal(no_soal, str(item.get("answer_text", "")))
+        asli_list.append(info)
+    tampilkan_asli = any(a and a.get("skor") is not None for a in asli_list)
+
+    data = []
+    for nomor, (item, info_asli) in enumerate(zip(rows, asli_list), start=1):
+        no_soal = int(item.get("question_no", nomor))
         skor = float(item.get("skor", item.get("score_decimal", 0.0)))
-        data.append(
+        bulat = int(item.get("skor_bulat", item.get("score_rounded", round(skor))))
+        baris_tabel: dict[str, Any] = {
+            "Soal": f"Soal {no_soal}",
+            "Skor Model": round(skor, 2),
+            "Skor Bulat": bulat,
+        }
+        if tampilkan_asli:
+            skor_guru = float(info_asli["skor"]) if (info_asli and info_asli.get("skor") is not None) else None
+            baris_tabel["Skor Asli (Guru)"] = round(skor_guru, 2) if skor_guru is not None else None
+            baris_tabel["Selisih"] = round(skor - skor_guru, 2) if skor_guru is not None else None
+        baris_tabel.update(
             {
-                "Soal": f"Soal {nomor}",
-                "Skor": round(skor, 2),
                 "Perkiraan": rentang_skor(skor, MARGIN_BUTIR, 10.0),
-                "Isi": round(float(item["isi"]), 2),
-                "Organisasi": round(float(item["organisasi"]), 2),
-                "Tata bahasa": round(float(item["tata_bahasa"]), 2),
-                "Mekanik": round(float(item["mekanik"]), 2),
+                "Isi": round(float(item.get("isi", 0.0)), 2),
+                "Organisasi": round(float(item.get("organisasi", 0.0)), 2),
+                "Tata bahasa": round(float(item.get("tata_bahasa", 0.0)), 2),
+                "Mekanik": round(float(item.get("mekanik", 0.0)), 2),
             }
         )
+        data.append(baris_tabel)
     return pd.DataFrame(data)
 
 
@@ -3162,41 +3526,36 @@ def render_attempt_result(attempt_id: int, viewer: dict[str, Any]) -> None:
     peringatan_nilai_estimasi()
 
     if not detail.empty:
+        rows_attempt = detail.to_dict("records")
+        asli_cocok = [
+            cari_skor_asli_soal(int(r["question_no"]), str(r.get("answer_text", "")))
+            for r in rows_attempt
+        ]
+        if all(a and a.get("skor") is not None for a in asli_cocok):
+            tot_asli = sum(float(a["skor"]) for a in asli_cocok if a)
+            selisih_tot = float(record["total_decimal"]) - tot_asli
+            tanda = "+" if selisih_tot >= 0 else ""
+            st.info(
+                f"**Perbandingan Dataset Penelitian** — Skor Prediksi Model: **{format_number(float(record['total_decimal']), 2)}** "
+                f"(Bulat: **{int(record['total_rounded'])}**) · Skor Asli Guru: **{format_number(tot_asli, 2)}** · "
+                f"Selisih: **{tanda}{format_number(selisih_tot, 2)} poin**"
+            )
         st.markdown("### Skor tiap soal")
         kiri, kanan = st.columns(2, gap="large")
         with kiri:
             grafik_skor_butir(detail["question_no"].tolist(), detail["score_decimal"].tolist())
         with kanan:
-            grafik_capaian_rubrik(detail.to_dict("records"))
-        st.dataframe(
-            tabel_skor_butir(detail.to_dict("records")),
+            grafik_capaian_rubrik(rows_attempt)
+        tampilkan_tabel(
+            tabel_skor_butir(rows_attempt),
             hide_index=True,
             use_container_width=True,
         )
         render_keterangan_rubrik()
-        with st.expander("Lihat pertanyaan, jawaban siswa, dan kunci acuan tiap soal", expanded=True):
-            paket_aktif, _, _ = load_model_bundle()
-            kunci_list = paket_aktif.get("kunci_teks", []) if isinstance(paket_aktif, dict) else []
-            for _, baris in detail.iterrows():
-                no_soal = int(baris["question_no"])
-                st.markdown(
-                    f"#### Soal {no_soal} · Skor: **{format_number(float(baris['score_decimal']), 2)}** "
-                    f"(Bulat: **{int(baris['score_rounded'])}**)"
-                )
-                st.caption(
-                    f"Isi: {format_number(float(baris.get('isi', 0.0)), 2)} · "
-                    f"Organisasi: {format_number(float(baris.get('organisasi', 0.0)), 2)} · "
-                    f"Tata Bahasa: {format_number(float(baris.get('tata_bahasa', 0.0)), 2)} · "
-                    f"Mekanik: {format_number(float(baris.get('mekanik', 0.0)), 2)}"
-                )
-                st.markdown("**Pertanyaan**")
-                st.write(baris["question_text"])
-                st.markdown("**Jawaban Siswa**")
-                st.write(baris["answer_text"] if str(baris["answer_text"]).strip() else "*(Kosong)*")
-                if 1 <= no_soal <= len(kunci_list):
-                    st.markdown("**Kunci Jawaban / Acuan**")
-                    st.info(kunci_list[no_soal - 1])
-                st.divider()
+        paket_aktif, _, _, _ = load_model_bundle(str(MODEL_PATH), str(INFERENCE_PATH))
+        st.markdown("### Detail tiap soal, jawaban siswa & kunci acuan")
+        with st.expander("Lihat pertanyaan, jawaban siswa, skor rubrik, dan kunci acuan (Soal 1–10)", expanded=True):
+            render_rincian_soal_lengkap(paket_aktif, rows_attempt, key_prefix=f"attempt_{attempt_id}")
         render_penjelasan_rentang()
 
         csv_frame = detail.copy()
@@ -3261,6 +3620,24 @@ def render_trial_result() -> None:
     )
     peringatan_nilai_estimasi()
 
+    rows_trial = [
+        {"question_no": idx, **resp}
+        for idx, resp in enumerate(responses, start=1)
+    ]
+    asli_trial = [
+        cari_skor_asli_soal(int(r["question_no"]), str(r.get("answer_text", "")))
+        for r in rows_trial
+    ]
+    if rows_trial and all(a and a.get("skor") is not None for a in asli_trial):
+        tot_asli = sum(float(a["skor"]) for a in asli_trial if a)
+        selisih_tot = float(result["total_desimal"]) - tot_asli
+        tanda = "+" if selisih_tot >= 0 else ""
+        st.info(
+            f"**Perbandingan Dataset Penelitian** — Skor Prediksi Model: **{format_number(float(result['total_desimal']), 2)}** "
+            f"(Bulat: **{int(result['total_bulat'])}**) · Skor Asli Guru: **{format_number(tot_asli, 2)}** · "
+            f"Selisih: **{tanda}{format_number(selisih_tot, 2)} poin**"
+        )
+
     st.markdown("### Skor tiap soal")
     kiri, kanan = st.columns(2, gap="large")
     with kiri:
@@ -3270,25 +3647,17 @@ def render_trial_result() -> None:
         )
     with kanan:
         grafik_capaian_rubrik(result["per_soal"])
-    st.dataframe(
-        tabel_skor_butir(result["per_soal"]),
+    tampilkan_tabel(
+        tabel_skor_butir(rows_trial),
         hide_index=True,
         use_container_width=True,
     )
     render_keterangan_rubrik()
 
-    with st.expander("Lihat pertanyaan dan jawaban tiap soal"):
-        pilih = st.selectbox(
-            "Pilih soal",
-            options=list(range(1, len(responses) + 1)),
-            format_func=lambda nomor: f"Soal {nomor}",
-            key="trial_pilih_soal",
-        )
-        baris = responses[pilih - 1]
-        st.markdown("**Pertanyaan**")
-        st.write(baris.get("question_text", ""))
-        st.markdown("**Jawaban**")
-        st.write(baris["answer_text"])
+    paket_aktif, _, _, _ = load_model_bundle(str(MODEL_PATH), str(INFERENCE_PATH))
+    st.markdown("### Detail tiap soal, jawaban siswa & kunci acuan")
+    with st.expander("Lihat pertanyaan, jawaban siswa, skor rubrik, dan kunci acuan (Soal 1–10)", expanded=True):
+        render_rincian_soal_lengkap(paket_aktif, rows_trial, key_prefix="trial_detail")
 
     render_penjelasan_rentang()
 
@@ -3341,7 +3710,7 @@ def render_history(user: dict[str, Any]) -> None:
         "Perkiraan rentang",
         kolom_rentang_total(data),
     )
-    st.dataframe(
+    tampilkan_tabel(
         display[
             ["ID", "Waktu", "Nilai / 100", "Nilai desimal", "Perkiraan rentang", "Jawaban", "Model"]
         ].style.format({"Nilai desimal": "{:.2f}"}),
@@ -3411,7 +3780,7 @@ def render_admin_dashboard() -> None:
     if attempts.empty:
         st.info("Belum ada penilaian yang masuk.")
     else:
-        st.dataframe(
+        tampilkan_tabel(
             attempts.head(10)[
                 ["id", "created_at", "username", "full_name", "total_rounded", "model_scenario"]
             ].rename(
@@ -3469,7 +3838,7 @@ def render_admin_results() -> None:
         "Perkiraan rentang",
         kolom_rentang_total(filtered),
     )
-    st.dataframe(
+    tampilkan_tabel(
         view[
             [
                 "ID", "Waktu", "Username", "Nama", "Nilai / 100", "Nilai desimal",
@@ -3519,7 +3888,7 @@ def render_admin_users(current: dict[str, Any]) -> None:
         st.info("Belum ada akun pengguna.")
         return
 
-    st.dataframe(
+    tampilkan_tabel(
         users[["username", "full_name", "email", "role", "is_active", "created_at"]].rename(
             columns={
                 "username": "Username",
@@ -3608,7 +3977,7 @@ def render_admin_model() -> None:
             }
         )
     table = pd.DataFrame(baris)
-    st.dataframe(
+    tampilkan_tabel(
         table.style.format(
             {
                 "QWK tuned": "{:.4f}",
