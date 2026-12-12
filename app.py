@@ -2736,6 +2736,14 @@ def baca_berkas_jawaban(berkas: Any, jumlah_soal: int) -> tuple[pd.DataFrame | N
     return hasil, None
 
 
+def tampilkan_tabel(df: pd.DataFrame, **kwargs: Any) -> None:
+    """Tampilkan DataFrame; fallback ke st.table jika pyarrow gagal dimuat."""
+    try:
+        st.dataframe(df, **kwargs)
+    except ImportError:
+        st.table(df)
+
+
 def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
     """Mode unggah berkas: nilai jawaban banyak siswa sekaligus."""
     total_soal = len(paket.get("soal_teks", []))
@@ -2780,7 +2788,7 @@ def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
         f"{len(frame) - lengkap} jawabannya belum lengkap"
     )
     kolom_pratinjau = ["nama"] + (["sekolah"] if "sekolah" in frame.columns else []) + ["terisi"]
-    st.dataframe(
+    tampilkan_tabel(
         frame[kolom_pratinjau].rename(columns={"nama": "Nama", "sekolah": "Sekolah", "terisi": "Jawaban terisi"}),
         hide_index=True,
         use_container_width=True,
@@ -2830,7 +2838,7 @@ def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
         kolom_1.metric("Siswa dinilai", len(hasil_frame))
         kolom_2.metric("Rata-rata total", format_number(hasil_frame["Total"].mean(), 1, " / 100"))
         kolom_3.metric("Perkiraan selisih", "± " + format_number(MARGIN_TOTAL, 1) + " poin")
-        st.dataframe(hasil_frame, hide_index=True, use_container_width=True)
+        tampilkan_tabel(hasil_frame, hide_index=True, use_container_width=True)
         st.caption(
             "Total = jumlah skor 10 butir (S1–S10). Kolom Perkiraan adalah rentang selisih model, "
             "bukan kepastian. Guru tetap perlu memeriksa jawaban bernilai rendah."
@@ -2861,7 +2869,7 @@ def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
                             "Mekanik": round(float(h.get("mekanik", 0.0)), 2),
                         }
                     )
-                st.dataframe(pd.DataFrame(rincian_soal), hide_index=True, use_container_width=True)
+                tampilkan_tabel(pd.DataFrame(rincian_soal), hide_index=True, use_container_width=True)
         if st.session_state.get("guest"):
             st.warning(
                 "Hasil ini hanya tampil di sesi uji coba dan tidak disimpan. "
