@@ -2737,11 +2737,11 @@ def baca_berkas_jawaban(berkas: Any, jumlah_soal: int) -> tuple[pd.DataFrame | N
 
 
 def tampilkan_tabel(df: pd.DataFrame, **kwargs: Any) -> None:
-    """Tampilkan DataFrame; fallback ke st.table jika pyarrow gagal dimuat."""
+    """Tampilkan DataFrame; fallback ke HTML table jika pyarrow gagal dimuat."""
     try:
         st.dataframe(df, **kwargs)
     except ImportError:
-        st.table(df)
+        st.markdown(df.to_html(index=False), unsafe_allow_html=True)
 
 
 def render_batch_upload(paket: dict[str, Any], encoder: Any, aes: Any) -> None:
