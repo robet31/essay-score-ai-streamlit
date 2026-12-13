@@ -32,7 +32,7 @@ BATCH_CSS = """<style>
 .bt-stat-v small{font-size:.92rem;font-weight:600;color:#68778b;margin-left:3px}
 .bt-stat-h{font-size:.79rem;color:#68778b;margin-top:3px;line-height:1.35}
 .bt-stat.hi{border-color:#315f9f;background:#f3f7fd}
-.bt-note{border:1px solid #d5e2f2;border-left:4px solid #315f9f;background:#f5f9ff;border-radius:10px;padding:12px 16px;color:#243b57;font-size:.92rem;line-height:1.6;margin:0 0 14px 0}
+.bt-note{border:1px solid #d5e2f2;background:#f5f9ff;border-radius:10px;padding:12px 16px;color:#243b57;font-size:.91rem;line-height:1.58;margin:0 0 14px 0}
 .bt-note b{color:#14243a}
 .bt-note-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .bt-legend{display:flex;flex-wrap:wrap;gap:16px;align-items:center;font-size:.8rem;color:#5b6b7f;margin:4px 0 8px 0}
@@ -100,7 +100,7 @@ BATCH_CSS = """<style>
 .bt-rub{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:12px 18px 14px 18px;border-top:1px solid #eaeff6;background:#f9fbfe}
 .bt-rub-i span{display:flex;justify-content:space-between;font-size:.74rem;font-weight:700;color:#35465c;margin-bottom:4px}
 .bt-rub-i small{display:block;font-size:.73rem;color:#5b6b7f;margin-top:4px;font-variant-numeric:tabular-nums}
-.bt-sec-hdr{font-size:.78rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#315f9f;margin:4px 0 6px 0}
+.bt-sec-hdr{font-size:.82rem;font-weight:700;color:#315f9f;margin:4px 0 6px 0}.bt-compact{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 14px;background:#fff;border:1px solid #dce4ef;border-radius:10px;font-size:.87rem;color:#35465c;margin:0 0 12px 0}.bt-compact b{color:#14243a;font-variant-numeric:tabular-nums}
 @media (max-width:760px){
 .bt-q-body{grid-template-columns:1fr}
 .bt-pane+.bt-pane{border-left:none;border-top:1px solid #eaeff6}
@@ -351,7 +351,7 @@ def preview_tabel_html(baris: list[dict[str, Any]], total_soal: int) -> str:
             f'<td><span class="bt-chip {kelas}">{esc(label)}</span></td></tr>'
         )
     return (
-        '<div class="bt-scroll" style="max-height:420px"><table class="bt-table"><thead><tr>'
+        '<div class="bt-scroll" style="max-height:260px"><table class="bt-table"><thead><tr>'
         '<th>No</th><th>Siswa</th><th>Sekolah</th><th class="num">Jawaban terisi</th><th>Status</th></tr></thead>'
         f'<tbody>{"".join(isi)}</tbody></table></div>'
     )
