@@ -232,13 +232,20 @@ def test_batch_ui_components():
     assert ui.tingkat_kedekatan(8.0, 100.0)[0] == "mid"
     assert ui.tingkat_kedekatan(20.0, 100.0)[0] == "bad"
     assert ui.tingkat_kedekatan(None, 100.0)[0] == "na"
+    # Skala butir 0-10 terkalibrasi terhadap RMSE/MAE model
+    assert ui.tingkat_kedekatan(0.6, 10.0)[0] == "good"
+    assert ui.tingkat_kedekatan(1.3, 10.0)[0] == "mid"
+    assert ui.tingkat_kedekatan(2.0, 10.0)[0] == "bad"
     assert ui.fmt(88.66, 1) == "88,7"
     assert ui.fmt_selisih(-3.41, 1) == "−3,4"
 
+    # Jawaban multi-baris (dengan baris kosong & indentasi) tidak boleh menyisakan \n mentah
+    jawaban_multibaris = "Poster adalah media publikasi <script>x</script>\n\n    * dipasang di tempat umum\n    - menarik perhatian"
     html_sorot, cocok, total = ui.sorot_kata_kunci(
-        "Poster adalah media publikasi <script>x</script>", "Poster adalah media publikasi bergambar menarik"
+        jawaban_multibaris, "Poster adalah media publikasi bergambar menarik di tempat umum"
     )
-    assert "<mark>" in html_sorot and "<script>" not in html_sorot and cocok >= 2 and total >= 3
+    assert "<mark>" in html_sorot and "<script>" not in html_sorot and "<br>" in html_sorot
+    assert "\n" not in html_sorot and cocok >= 3 and total >= 4
     kosong, c0, _ = ui.sorot_kata_kunci("   ", "kunci apa saja")
     assert kosong == "" and c0 == 0
 
@@ -250,27 +257,32 @@ def test_batch_ui_components():
     tabel = ui.tabel_kelas_html(baris)
     assert "Sangat dekat" in tabel and "Perlu dicek guru" in tabel and "Tanpa skor guru" in tabel
     kartu = ui.kartu_soal_html(
-        1, "Apa itu poster?", "Poster adalah media", "Poster adalah media publikasi", 7.5, 8,
+        1, "Apa itu poster?\nJelaskan!", jawaban_multibaris, "Poster adalah media publikasi\nbergambar", 7.5, 8,
         {"isi": 3.0, "organisasi": 1.5, "tata_bahasa": 1.5, "mekanik": 1.5},
         {"skor": 8.0, "isi": 3.0, "organisasi": 2.0, "tata_bahasa": 2.0, "mekanik": 1.0},
     )
     header = ui.header_siswa_html(
         "S001", "SMA A", 88.0, 90.0, [{"no": i, "model": 8.5, "asli": 9.0} for i in range(1, 11)]
     )
+    header_tanpa_guru = ui.header_siswa_html(
+        "Siswa Uji", "Mode Manual", 81.4, None, [{"no": i, "model": 8.1, "asli": None} for i in range(1, 11)], margin_estimasi=2.7
+    )
     peta = ui.tabel_per_soal_html([{"nama": "S001", "soal": [8.0] * 10}])
     prev = ui.preview_tabel_html([{"nama": "S001", "sekolah": "A", "terisi": 7}], 10)
+    ringkas = ui.ringkasan_kalimat(12, 3.4, 8, 3, 1)
     # Markdown Streamlit menganggap baris berindentasi sebagai kode, jadi HTML tidak boleh berbaris baru.
-    for potongan in (tabel, kartu, header, peta, prev, ui.stepper_html(2, 1)):
+    for potongan in (ui.BATCH_CSS, tabel, kartu, header, header_tanpa_guru, peta, prev, ringkas, ui.stepper_html(2, 1)):
         assert "\n" not in potongan
 
 
 def main():
-    for filename in ("app.py", "inferensi_aes.py"):
+    for filename in ("app.py", "batch_ui.py", "inferensi_aes.py"):
         source = (ROOT / filename).read_text(encoding="utf-8")
         compile(source, filename, "exec")
     test_inference_contract()
     test_app_import_smoke()
-    print("SMOKE TEST LULUS: sintaks, kontrak inferensi, dan import aplikasi lolos.")
+    test_batch_ui_components()
+    print("SMOKE TEST LULUS: sintaks, kontrak inferensi, komponen UI, dan import aplikasi lolos.")
     print("Catatan: pengujian ini tidak memuat PKL penelitian atau encoder Hugging Face asli.")
 
 
