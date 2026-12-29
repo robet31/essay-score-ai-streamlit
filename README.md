@@ -162,12 +162,12 @@ Berkas bantu ada di folder `deploy/`, tetapi proses harian kini dikelola **PM2**
 - `start-app.ps1` — menutup proses lama di port 8506, menjalankan `streamlit run app.py`, lalu menunggu sampai `/_stcore/health` merespons `ok` (cadangan bila PM2 tidak dipakai).
 - `start-tunnel.ps1` — menjalankan `cloudflared tunnel run --token-file` bila belum berjalan (cadangan).
 - `start-all.ps1` — meneruskan ke PM2 (`pm2 start`/`pm2 restart` + `pm2 save`); hanya memakai skrip lama bila PM2 tidak terpasang.
-- `update.ps1` — membandingkan commit lokal dengan `origin/main`; bila ada commit baru, menjalankan `git pull --ff-only` lalu `pm2 restart ruang-nilai-app`. Log di `logs/update.log`.
-- `install-schedule.ps1` — mendaftarkan Scheduled Task `RuangNilai-Update` yang menjalankan `update.ps1` tiap 5 menit (jalankan sekali bila task belum ada).
+- `update.ps1` — pembungkus `python tools\auto_update.py` (logika cek update ada di satu tempat, dipakai juga oleh PM2). Log di `logs/update.log`.
+- `install-schedule.ps1` — **tidak dipakai lagi**; cek otomatis kini dijalankan PM2 lewat `tools/auto_update.py --loop`, sehingga tidak ada jendela PowerShell/Python yang muncul tiap 5 menit.
 
 ### PM2 (cara utama)
 
-`ecosystem.config.cjs` menjalankan dua proses: `ruang-nilai-app` (Streamlit port 8506) dan `ruang-nilai-tunnel` (`cloudflared`). Perintah yang dipakai:
+`ecosystem.config.cjs` menjalankan tiga proses: `ruang-nilai-app` (Streamlit port 8506), `ruang-nilai-tunnel` (`cloudflared`), dan `ruang-nilai-update` (`tools/auto_update.py --loop`, cek commit tiap 5 menit). Perintah yang dipakai:
 
 ```bash
 npm i -g pm2 pm2-windows-startup

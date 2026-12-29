@@ -59,5 +59,21 @@ module.exports = {
       merge_logs: true,
       time: true,
     },
+    {
+      name: "ruang-nilai-update",
+      cwd: PROJECT_DIR,
+      script: PYTHON,
+      args: [
+        "-u",
+        path.join(PROJECT_DIR, "tools", "auto_update.py"),
+        "--loop",
+      ].join(" "),
+      interpreter: "none",
+      autorestart: true,
+      out_file: path.join(LOG_DIR, "update-task.log"),
+      error_file: path.join(LOG_DIR, "update-task.err.log"),
+      merge_logs: true,
+      time: true,
+    },
   ],
 };
